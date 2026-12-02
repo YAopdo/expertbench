@@ -275,6 +275,8 @@ with st.sidebar:
         except Exception as e:
             st.error(e)
     neb = [f"nebius:{m}" for m in S.get("nebius_models", [])]
+    if "4-5" in S.get("closed", "") or "gpt-4.1" in S.get("closed", ""):  # migrate old default
+        S["closed"] = "anthropic:claude-sonnet-5-5"
     extra = st.text_input("Closed baselines (comma separated)", S.get("closed", "anthropic:claude-sonnet-5-5"))
     S["closed"] = extra
     closed = [x.strip() for x in extra.split(",") if x.strip()]
