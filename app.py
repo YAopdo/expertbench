@@ -47,7 +47,7 @@ S = st.session_state.S
 @st.cache_resource
 def client(provider):
     p = PROVIDERS[provider]
-    return OpenAI(api_key=secret(p["env"]), base_url=p["base_url"])
+    return OpenAI(api_key=secret(p["env"]), base_url=p["base_url"], timeout=90, max_retries=0)
 
 def call(model_ref, messages, max_tokens=1500, temperature=0.2, json_mode=False):
     """model_ref = 'provider:model'. Returns text, usage dict, seconds."""
@@ -59,7 +59,7 @@ def call(model_ref, messages, max_tokens=1500, temperature=0.2, json_mode=False)
         kw["response_format"] = {"type": "json_object"}
     t = time.time()
     r, last = None, None
-    for attempt in range(6):
+    for attempt in range(4):
         try:
             r = client(provider).chat.completions.create(**kw); break
         except Exception as e:
@@ -69,7 +69,7 @@ def call(model_ref, messages, max_tokens=1500, temperature=0.2, json_mode=False)
             if json_mode and status in (400, 422) and "response_format" in kw:  # model may not support it
                 kw.pop("response_format", None); continue
             if status in (408, 409, 429, 500, 502, 503, 504, 529) or status is None:
-                time.sleep(min(2 ** attempt + random.random(), 20)); continue
+                time.sleep(min(2 ** attempt + random.random(), 8)); continue
             break
     if r is None:
         status = getattr(last, "status_code", None)
@@ -260,7 +260,7 @@ def run_bench(models, items, judge_model, open_book=True):
     def one(job):
         m, it = job
         try:
-            txt, usage, dt = call(m, ask_prompt(it, open_book), max_tokens=4000)
+            txt, usage, dt = call(m, ask_prompt(it, open_book), max_tokens=3000)
             ans = final_answer(txt)
             score, how = grade(it, ans, judge_model)
             return dict(run=run_id, model=m, item=it["id"], topic=it.get("topic", ""), score=score, how=how,
@@ -268,11 +268,13 @@ def run_bench(models, items, judge_model, open_book=True):
         except Exception as e:
             return dict(run=run_id, model=m, item=it["id"], topic=it.get("topic", ""), score=0.0, how=f"error: {e}"[:200],
                         answer="", seconds=0, cost=0, tok_in=0, tok_out=0)
-    prog = st.progress(0.0)
+    from concurrent.futures import as_completed
+    prog = st.progress(0.0, text=f"0 of {len(jobs)} checks done")
     out = []
-    with ThreadPoolExecutor(5) as ex:
-        for i, r in enumerate(ex.map(one, jobs)):
-            out.append(r); prog.progress((i + 1) / len(jobs))
+    with ThreadPoolExecutor(6) as ex:
+        futs = [ex.submit(one, j) for j in jobs]
+        for i, f in enumerate(as_completed(futs)):
+            out.append(f.result()); prog.progress((i + 1) / len(jobs), text=f"{i+1} of {len(jobs)} checks done")
     return out
 
 # ---------- UI ----------
