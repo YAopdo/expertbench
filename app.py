@@ -163,7 +163,7 @@ def generate(doc, gen_model, per_chunk, max_chunks):
             items = []
         out = []
         for it in items:
-            it.update(id=uuid.uuid4().hex[:8], doc=doc["name"], generator=gen_model,
+            it.update(id=uuid.uuid4().hex[:8], doc=doc["name"], generator=gen_model, context=c,
                       grounded=quote_supported(it.get("source_quote", ""), c), status="pending", edited=False)
             out.append(it)
         return out, usage, dt
@@ -177,8 +177,19 @@ def generate(doc, gen_model, per_chunk, max_chunks):
     return items
 
 # ---------- answering and grading ----------
-def ask_prompt(it):
+def find_context(it):
+    if it.get("context"): return it["context"]
+    doc = next((d for d in S["docs"] if d["name"] == it.get("doc")), None)
+    if not doc: return ""
+    cs = chunks(doc["text"])
+    best = max(cs, key=lambda c: difflib.SequenceMatcher(None, it.get("source_quote", "")[:300].lower(), c.lower()).find_longest_match(0, min(300, len(it.get("source_quote", ""))), 0, len(c)).size, default="")
+    return best
+
+def ask_prompt(it, open_book=True):
     q = it["question"]
+    ctx = find_context(it) if open_book and it.get("grounded") is not None else ""
+    if ctx:
+        q = f"Use the following technical document excerpt.\n<document>\n{ctx}\n</document>\n\n{q}"
     if it["answer_type"] == "choice":
         q += "\n" + "\n".join(it.get("choices", [])) + "\nAnswer with the letter only on the last line as 'ANSWER: X'."
     elif it["answer_type"] == "numeric":
@@ -215,13 +226,13 @@ def grade(it, ans, judge_model):
     except Exception:
         return 0.0, "judge-error"
 
-def run_bench(models, items, judge_model):
+def run_bench(models, items, judge_model, open_book=True):
     run_id = time.strftime("%H:%M:%S")
     jobs = [(m, it) for m in models for it in items]
     def one(job):
         m, it = job
         try:
-            txt, usage, dt = call(m, ask_prompt(it), max_tokens=4000)
+            txt, usage, dt = call(m, ask_prompt(it, open_book), max_tokens=4000)
             ans = final_answer(txt)
             score, how = grade(it, ans, judge_model)
             return dict(run=run_id, model=m, item=it["id"], topic=it.get("topic", ""), score=score, how=how,
@@ -249,7 +260,7 @@ with st.sidebar:
         except Exception as e:
             st.error(e)
     neb = [f"nebius:{m}" for m in S.get("nebius_models", [])]
-    extra = st.text_input("Closed baselines (comma separated)", S.get("closed", "anthropic:claude-sonnet-4-5,openai:gpt-4.1-mini"))
+    extra = st.text_input("Closed baselines (comma separated)", S.get("closed", "anthropic:claude-sonnet-5-5"))
     S["closed"] = extra
     closed = [x.strip() for x in extra.split(",") if x.strip()]
     all_models = neb + closed
@@ -263,6 +274,11 @@ with st.sidebar:
     judge_model = st.selectbox("Judge (grades short answers)", all_models, index=pick(all_models) if all_models else None)
     st.subheader("Prices (USD per 1M tokens: in, out)")
     prices = S.setdefault("prices", {})
+    DEFAULT_PRICES = {"nemotron-3.5-super": [0.30, 0.90], "claude-sonnet-5-5": [3.0, 15.0], "claude-haiku-5-5": [1.0, 5.0]}
+    for m in all_models:
+        if m not in prices:
+            for k, v in DEFAULT_PRICES.items():
+                if k in m.lower(): prices[m] = v
     for m in sorted(set([gen_model, judge_model] + S.get("bench_models", []) + closed) - {None}):
         v = st.text_input(m, ",".join(str(x) for x in prices.get(m, [0, 0])), key=f"p_{m}")
         try: prices[m] = [float(x) for x in v.split(",")][:2]
@@ -356,8 +372,9 @@ with tab3:
     bench_models = st.multiselect("Models to benchmark", all_models, default=[m for m in S.get("bench_models", []) if m in all_models])
     S["bench_models"] = bench_models
     st.write(f"{len(appr)} approved items × {len(bench_models)} models = {len(appr)*len(bench_models)} calls")
+    open_book = st.toggle("Open book: give each model the source passage (tests reading your documents, like RAG)", value=True)
     if appr and bench_models and st.button("Run benchmark", type="primary"):
-        S["runs"] += run_bench(bench_models, appr, judge_model); save_state(); st.success("Done")
+        S["runs"] += run_bench(bench_models, appr, judge_model, open_book); save_state(); st.success("Done")
 
 with tab4:
     if not S["runs"]:
