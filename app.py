@@ -404,6 +404,7 @@ def item_state(run, it, rows):
     """auto = every model agreed with the reference; dispute = needs the expert; verified = expert done."""
     if it["status"] == "rejected": return "rejected"
     if it.get("verified_run") == run: return "verified"
+    if it.get("grounded") is False: return "dispute"  # cited quote not found in the document: the expert must check it
     rs = [r for r in rows if r["item"] == it["id"] and not str(r.get("how", "")).startswith("error")]
     if rs and all(r["score"] == 1 for r in rs): return "auto"
     return "dispute"
@@ -453,7 +454,7 @@ with tab3:
         n_auto = sum(v == "auto" for v in states.values()); n_disp = sum(v == "dispute" for v in states.values())
         n_ver = sum(v == "verified" for v in states.values())
         c1, c2, c3 = st.columns(3)
-        c1.metric("Settled automatically", n_auto, "all models matched the reference")
+        c1.metric("Settled automatically", n_auto, "citation found and all models matched the reference")
         c2.metric("Need the expert", n_disp)
         c3.metric("Expert verified", n_ver)
         st.caption("Answers are shown blind (Model A, B, ...) in a different order for every question, so brand cannot bias the verdict.")
@@ -462,6 +463,8 @@ with tab3:
             rng = __import__("random").Random(it["id"]); rng.shuffle(rs)
             with st.container(border=True):
                 st.caption(f"{it['doc']} · {it.get('topic','')} · {it['answer_type']}")
+                if it.get("grounded") is False:
+                    st.warning("Citation check failed: the quote this question is based on was not found in the document. Check the question and the reference answer, or drop it.")
                 st.markdown(f"**{it['question']}**")
                 if it["answer_type"] == "choice": st.write("\n".join(it.get("choices", [])))
                 ref = st.text_input("Reference answer (fix it if it is wrong)", str(it["answer"]), key=f"ref_{it['id']}")
