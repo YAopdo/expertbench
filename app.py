@@ -94,10 +94,14 @@ def chunks(text, size=3500, overlap=300):
         out.append(text[i:i + size]); i += size - overlap
     return [c for c in out if len(c.strip()) > 400]
 
-GEN_PROMPT = """You are building an expert benchmark from a domain document.
-From the passage below write {n} hard, self-contained questions that a domain expert could answer,
-each with ONE checkable answer taken from the passage. Prefer numeric answers (with units) and
-reasoning questions over trivia. Do not reference "the passage" or "the document" in the question.
+GEN_PROMPT = """You are building a hard expert benchmark from a domain document.
+The model being tested WILL see the passage below, so pure lookup questions are worthless.
+Write {n} questions that require REASONING on top of the passage: a calculation using numbers from it,
+a consequence of a change ("if X were doubled, what happens to Y"), choosing between options the passage
+discusses and why, unit conversions, or spotting which stated cause explains an observed effect.
+Each question must have ONE checkable answer that an expert can verify from the passage plus standard
+domain knowledge. Prefer numeric answers (with units). Do not say "the passage" in the question;
+refer to "the design", "the report" or "the system" instead.
 
 Return JSON: {{"items": [{{
  "question": str,
@@ -108,7 +112,8 @@ Return JSON: {{"items": [{{
  "choices": [str],            # choice only, 4 options prefixed "A) ", "B) "...
  "rubric": str,               # short only: what a correct answer must contain
  "topic": str,                # 1-3 words
- "source_quote": str          # exact sentence(s) from the passage supporting the answer
+ "source_quote": str,         # exact sentence(s) from the passage the reasoning starts from
+ "reasoning": str             # 1-3 lines: how the answer follows
 }}]}}
 
 PASSAGE:
@@ -285,7 +290,7 @@ with st.sidebar:
         except Exception: pass
     if st.button("Save settings"): save_state()
 
-tab1, tab2, tab3, tab4 = st.tabs(["1 Sources", "2 Expert review", "3 Run", "4 Leaderboard"])
+tab1, tab2, tab3, tab4 = st.tabs(["1 Sources", "2 Run models", "3 Expert review", "4 Leaderboard"])
 
 with tab1:
     with st.expander("No documents? Describe your field instead"):
@@ -323,6 +328,8 @@ with tab1:
                 save_state(); st.success(f"{len(S['items'])} items in the pool")
             except Exception as e:
                 st.error(f"Generation failed: {e}")
+    if S["items"] and st.button(f"Clear all {len(S['items'])} questions and runs"):
+        S["items"], S["runs"], S["gen_stats"], S["verdicts"] = [], [], [], {}; save_state(); st.rerun()
     if st.button("Test generator with a one-line call"):
         try:
             txt, u, dt = call(gen_model, [{"role": "user", "content": "Reply with the word OK."}], max_tokens=600)
@@ -331,62 +338,95 @@ with tab1:
             st.error(str(e))
     if S["gen_stats"]:
         st.subheader("Generator stats")
-        st.dataframe(pd.DataFrame(S["gen_stats"]), use_container_width=True)
+        st.dataframe(pd.DataFrame(S["gen_stats"]), width="stretch")
+
+LABELS = "ABCDEFGH"
+
+def latest_run():
+    return S["runs"][-1]["run"] if S["runs"] else None
+
+def run_rows(run):
+    return [r for r in S["runs"] if r["run"] == run]
+
+def final_score(run, r):
+    v = S.setdefault("verdicts", {}).get(run, {}).get(r["item"], {})
+    return v.get(r["model"], r["score"])
+
+def item_state(run, it, rows):
+    """auto = every model agreed with the reference; dispute = needs the expert; verified = expert done."""
+    if it["status"] == "rejected": return "rejected"
+    if it.get("verified_run") == run: return "verified"
+    rs = [r for r in rows if r["item"] == it["id"]]
+    if rs and all(r["score"] == 1 for r in rs): return "auto"
+    return "dispute"
 
 with tab2:
-    pend = [i for i in S["items"] if i["status"] == "pending"]
-    appr = [i for i in S["items"] if i["status"] == "approved"]
-    st.write(f"**{len(appr)} approved** · {len(pend)} to review · "
-             f"{sum(i['status']=='rejected' for i in S['items'])} rejected")
-    show_ungrounded = st.checkbox("Show items whose quote was not found in the source", value=False)
-    for it in pend[:15]:
-        if it["grounded"] is False and not show_ungrounded:
-            continue
-        with st.container(border=True):
-            badge = {True: "grounded", False: "NOT grounded", None: "check the answer"}[it["grounded"]]
-            st.caption(f"{it['doc']} · {it.get('topic','')} · {it['answer_type']} · {badge} · by {it['generator']}")
-            q = st.text_area("Question", it["question"], key=f"q_{it['id']}")
-            a = st.text_input("Answer", str(it["answer"]), key=f"a_{it['id']}")
-            if it["answer_type"] == "choice":
-                st.write("\n".join(it.get("choices", [])))
-            if it["answer_type"] == "numeric":
-                st.caption(f"unit: {it.get('unit','')} · tolerance ±{it.get('tolerance_pct',3)}%")
-            if it["answer_type"] == "short":
-                st.caption(f"rubric: {it.get('rubric','')}")
-            with st.expander("Source quote" if it["grounded"] is not None else "Generator's justification"):
-                st.write(it.get("source_quote", ""))
-            b1, b2 = st.columns(2)
-            if b1.button("Approve", key=f"ok_{it['id']}"):
-                it["edited"] = (q != it["question"] or a != str(it["answer"]))
-                it["question"], it["answer"], it["status"] = q, a, "approved"
-                save_state(); st.rerun()
-            if b2.button("Reject", key=f"no_{it['id']}"):
-                it["status"] = "rejected"; save_state(); st.rerun()
-    if pend and st.button("Auto-reject all ungrounded items"):
-        for it in pend:
-            if it["grounded"] is False: it["status"] = "rejected"
-        save_state(); st.rerun()
+    pool = [i for i in S["items"] if i["status"] != "rejected"]
+    bench_models = st.multiselect("Models to compare", all_models, default=[m for m in S.get("bench_models", []) if m in all_models])
+    S["bench_models"] = bench_models
+    open_book = st.toggle("Open book: each model gets the source passage (how teams actually use models on their documents)", value=True)
+    st.write(f"{len(pool)} questions × {len(bench_models)} models = {len(pool)*len(bench_models)} answers")
+    if pool and bench_models and st.button("Run all models", type="primary"):
+        S["runs"] += run_bench(bench_models, pool, judge_model, open_book); save_state()
+        st.success("Done. Go to 3 Expert review.")
 
 with tab3:
-    appr = [i for i in S["items"] if i["status"] == "approved"]
-    bench_models = st.multiselect("Models to benchmark", all_models, default=[m for m in S.get("bench_models", []) if m in all_models])
-    S["bench_models"] = bench_models
-    st.write(f"{len(appr)} approved items × {len(bench_models)} models = {len(appr)*len(bench_models)} calls")
-    open_book = st.toggle("Open book: give each model the source passage (tests reading your documents, like RAG)", value=True)
-    if appr and bench_models and st.button("Run benchmark", type="primary"):
-        S["runs"] += run_bench(bench_models, appr, judge_model, open_book); save_state(); st.success("Done")
+    run = latest_run()
+    if not run:
+        st.info("Run the models first.")
+    else:
+        rows = run_rows(run)
+        items = [i for i in S["items"] if any(r["item"] == i["id"] for r in rows)]
+        states = {i["id"]: item_state(run, i, rows) for i in items}
+        n_auto = sum(v == "auto" for v in states.values()); n_disp = sum(v == "dispute" for v in states.values())
+        n_ver = sum(v == "verified" for v in states.values())
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Settled automatically", n_auto, "all models matched the reference")
+        c2.metric("Need the expert", n_disp)
+        c3.metric("Expert verified", n_ver)
+        st.caption("Answers are shown blind (Model A, B, ...) in a different order for every question, so brand cannot bias the verdict.")
+        for it in [i for i in items if states[i["id"]] == "dispute"][:6]:
+            rs = [r for r in rows if r["item"] == it["id"]]
+            rng = __import__("random").Random(it["id"]); rng.shuffle(rs)
+            with st.container(border=True):
+                st.caption(f"{it['doc']} · {it.get('topic','')} · {it['answer_type']}")
+                st.markdown(f"**{it['question']}**")
+                if it["answer_type"] == "choice": st.write("\n".join(it.get("choices", [])))
+                ref = st.text_input("Reference answer (fix it if it is wrong)", str(it["answer"]), key=f"ref_{it['id']}")
+                with st.expander("Source and reasoning"):
+                    st.write(it.get("source_quote", "")); st.caption(it.get("reasoning", ""))
+                marks = {}
+                for k, r in enumerate(rs):
+                    a, b = st.columns([5, 1])
+                    a.markdown(f"**Model {LABELS[k]}:** {r['answer'] or '_(no answer)_'}")
+                    marks[r["model"]] = b.toggle("correct", value=bool(r["score"]), key=f"m_{it['id']}_{k}")
+                b1, b2 = st.columns(2)
+                if b1.button("Save verdicts", key=f"sv_{it['id']}", type="primary"):
+                    it["edited"] = it.get("edited") or ref != str(it["answer"])
+                    it["answer"] = ref; it["verified_run"] = run; it["status"] = "approved"
+                    S.setdefault("verdicts", {}).setdefault(run, {})[it["id"]] = {m: float(v) for m, v in marks.items()}
+                    save_state(); st.rerun()
+                if b2.button("Bad question, drop it", key=f"rj_{it['id']}"):
+                    it["status"] = "rejected"; save_state(); st.rerun()
+        if n_disp == 0:
+            st.success("Nothing left to review. See the leaderboard.")
 
 with tab4:
-    if not S["runs"]:
-        st.info("Run a benchmark first.")
+    run = latest_run()
+    if not run:
+        st.info("Run the models first.")
     else:
-        df = pd.DataFrame(S["runs"])
-        run = st.selectbox("Run", sorted(df["run"].unique(), reverse=True))
-        d = df[df["run"] == run]
-        lb = d.groupby("model").agg(accuracy=("score", "mean"), items=("score", "size"),
+        rows = run_rows(run)
+        itemmap = {i["id"]: i for i in S["items"]}
+        states = {iid: item_state(run, itemmap[iid], rows) for iid in {r["item"] for r in rows} if iid in itemmap}
+        d = pd.DataFrame([dict(r, final=final_score(run, r)) for r in rows if states.get(r["item"]) != "rejected"])
+        pending = sum(v == "dispute" for v in states.values())
+        if pending: st.warning(f"{pending} disputed questions not yet reviewed by the expert; they count with the automatic grade.")
+        lb = d.groupby("model").agg(accuracy=("final", "mean"), items=("final", "size"),
                                     cost_usd=("cost", "sum"), avg_latency_s=("seconds", "mean")).reset_index()
         lb["accuracy"] = (lb["accuracy"] * 100).round(1)
-        lb["cost_per_100_items"] = (lb["cost_usd"] / lb["items"] * 100).round(4)
+        lb["cost_per_1000_q_usd"] = (lb["cost_usd"] / lb["items"] * 1000).round(3)
+        lb["avg_latency_s"] = lb["avg_latency_s"].round(1)
         lb = lb.sort_values("accuracy", ascending=False)
         best_closed = lb[~lb["model"].str.startswith("nebius:")].head(1)
         best_open = lb[lb["model"].str.startswith("nebius:")].head(1)
@@ -395,24 +435,20 @@ with tab4:
             rel = o.accuracy / c.accuracy * 100 if c.accuracy else 0
             ratio = c.cost_usd / o.cost_usd if o.cost_usd else float("nan")
             m1, m2, m3 = st.columns(3)
-            m1.metric("Best open model", o.model.split(":", 1)[1], f"{o.accuracy}% accuracy")
-            m2.metric("vs best closed", f"{rel:.0f}% of its score", c.model.split(":", 1)[1])
-            m3.metric("Cost advantage", f"{ratio:.1f}x cheaper" if ratio == ratio else "set prices")
-        st.dataframe(lb, use_container_width=True, hide_index=True)
+            m1.metric("Best open model", o.model.split(":", 1)[1], f"{o.accuracy}% expert-verified accuracy")
+            m2.metric("vs best closed model", f"{rel:.0f}% of its score", c.model.split(":", 1)[1])
+            m3.metric("Cost", f"{ratio:.1f}x cheaper" if ratio == ratio else "set prices", f"{o.avg_latency_s}s vs {c.avg_latency_s}s latency")
+        st.dataframe(lb, width="stretch", hide_index=True)
         st.bar_chart(lb.set_index("model")["accuracy"])
+        n_auto = sum(v == "auto" for v in states.values()); n_tot = sum(v != "rejected" for v in states.values())
+        if n_tot:
+            st.metric("Expert time saved", f"{n_auto/n_tot*100:.0f}%", f"{n_tot-n_auto} of {n_tot} questions needed a human")
         st.subheader("Accuracy by topic")
-        st.dataframe((d.pivot_table(index="topic", columns="model", values="score", aggfunc="mean") * 100).round(0),
-                     use_container_width=True)
-        items = {i["id"]: i for i in S["items"]}
-        gen = pd.DataFrame([{"generator": i["generator"], "approved_unedited": i["status"] == "approved" and not i["edited"],
-                             "reviewed": i["status"] != "pending"} for i in S["items"]])
-        if len(gen):
-            g = gen[gen.reviewed].groupby("generator")["approved_unedited"].mean().mul(100).round(1)
-            st.subheader("Generator quality: % of reviewed items approved without edits")
-            st.dataframe(g, use_container_width=True)
+        st.dataframe((d.pivot_table(index="topic", columns="model", values="final", aggfunc="mean") * 100).round(0),
+                     width="stretch")
         with st.expander("All answers"):
-            d2 = d.copy(); d2["question"] = d2["item"].map(lambda x: items.get(x, {}).get("question", ""))
-            d2["reference"] = d2["item"].map(lambda x: items.get(x, {}).get("answer", ""))
-            st.dataframe(d2[["model", "question", "reference", "answer", "score", "how", "seconds"]], use_container_width=True)
-        st.download_button("Export benchmark (JSON)", json.dumps([i for i in S["items"] if i["status"] == "approved"], indent=1),
-                           "expertbench.json")
+            d2 = d.copy(); d2["question"] = d2["item"].map(lambda x: itemmap.get(x, {}).get("question", ""))
+            d2["reference"] = d2["item"].map(lambda x: itemmap.get(x, {}).get("answer", ""))
+            st.dataframe(d2[["model", "question", "reference", "answer", "final", "how", "seconds"]], width="stretch")
+        st.download_button("Export verified benchmark (JSON)",
+                           json.dumps([i for i in S["items"] if i["status"] != "rejected"], indent=1), "expertbench.json")
