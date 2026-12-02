@@ -43,7 +43,9 @@ def client(provider):
 def call(model_ref, messages, max_tokens=1500, temperature=0.2, json_mode=False):
     """model_ref = 'provider:model'. Returns text, usage dict, seconds."""
     provider, model = model_ref.split(":", 1)
-    kw = dict(model=model, messages=messages, max_tokens=max_tokens, temperature=temperature)
+    kw = dict(model=model, messages=messages, max_tokens=max_tokens)
+    if provider != "anthropic":  # newer Claude models reject temperature
+        kw["temperature"] = temperature
     if json_mode and provider != "anthropic":
         kw["response_format"] = {"type": "json_object"}
     t = time.time()
@@ -53,6 +55,8 @@ def call(model_ref, messages, max_tokens=1500, temperature=0.2, json_mode=False)
             r = client(provider).chat.completions.create(**kw); break
         except Exception as e:
             status = getattr(e, "status_code", None); last = e
+            if status == 400 and "temperature" in str(getattr(e, "body", "") or e) and "temperature" in kw:
+                kw.pop("temperature", None); continue
             if json_mode and status in (400, 422) and "response_format" in kw:  # model may not support it
                 kw.pop("response_format", None); continue
             if status in (408, 409, 429, 500, 502, 503, 504, 529) or status is None:
@@ -399,6 +403,12 @@ with tab2:
     if pool and bench_models and st.button("Run all models", type="primary"):
         S["runs"] += run_bench(bench_models, pool, judge_model, open_book); save_state()
         st.success("Done. Go to 3 Expert review.")
+    if S["runs"] and bench_models and st.button("Re-run only the selected models into the latest run"):
+        last = S["runs"][-1]["run"]
+        new = run_bench(bench_models, pool, judge_model, open_book)
+        for r in new: r["run"] = last
+        S["runs"] = [r for r in S["runs"] if not (r["run"] == last and r["model"] in bench_models)] + new
+        save_state(); st.success("Merged into the latest run.")
 
 with tab3:
     run = latest_run()
