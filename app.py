@@ -277,8 +277,23 @@ if st.query_params.get("snapshot") == "1":  # export for the demo seed (no docum
     snap["items"] = [{k: v for k, v in i.items() if k != "context"} for i in S["items"]]
     st.code(json.dumps(snap, separators=(",", ":")), language=None, wrap_lines=True)
     st.stop()
-st.title("ExpertBench")
-st.caption("Your expertise, turned into a benchmark. Find the model that actually works in your field.")
+st.markdown("""
+<style>
+  .block-container { padding-top: 2.2rem; max-width: 1200px; }
+  .eb-hero { display:flex; align-items:baseline; gap:18px; margin-bottom: 4px; }
+  .eb-hero h1 { font-size: 2.6rem; font-weight: 800; letter-spacing: -0.02em; margin: 0; }
+  .eb-hero .pill { background:#fdecea; color:#c0392b; font-weight:700; font-size:.8rem; padding:4px 10px; border-radius:999px; }
+  .eb-sub { color:#5b6170; font-size:1.05rem; margin-bottom: 1.2rem; }
+  div[data-testid="stMetric"] { background:#fff; border:1px solid #e6e3dc; border-radius:14px; padding:16px 18px; }
+  div[data-testid="stMetricValue"] { font-weight:800; }
+  div[data-testid="stVerticalBlockBorderWrapper"] { background:#fff; border-radius:14px; }
+  button[data-baseweb="tab"] p { font-size: 1rem; font-weight: 600; }
+  .stButton > button { border-radius: 10px; font-weight: 600; }
+  #MainMenu, footer { visibility: hidden; }
+</style>
+<div class="eb-hero"><h1>ExpertBench</h1><span class="pill">open models on Nebius Token Factory</span></div>
+<div class="eb-sub">Your expertise, turned into a private benchmark. Find the model that actually works on your work, and what it costs.</div>
+""", unsafe_allow_html=True)
 
 with st.sidebar:
     st.subheader("Models")
@@ -503,8 +518,18 @@ with tab4:
             m1.metric("Recommended open model", o.model.split(":", 1)[1], f"{o.accuracy}% accuracy, cheapest at that score")
             m2.metric("vs best closed model", f"{rel:.0f}% of its score", c.model.split(":", 1)[1])
             m3.metric("Cost", f"{ratio:.1f}x cheaper" if ratio == ratio else "set prices", f"{o.avg_latency_s}s vs {c.avg_latency_s}s latency")
-        st.dataframe(lb, width="stretch", hide_index=True)
-        st.bar_chart(lb.set_index("model")["accuracy"])
+        show = lb.copy()
+        show.insert(1, "type", show["model"].map(lambda m: "open (Nebius)" if m.startswith("nebius:") else "closed"))
+        show["model"] = show["model"].map(lambda m: m.split(":", 1)[1].split("/")[-1])
+        show = show.rename(columns={"accuracy": "accuracy %", "cost_per_1000_q_usd": "$ per 1,000 q", "avg_latency_s": "latency s"})
+        st.dataframe(show[["model", "type", "accuracy %", "$ per 1,000 q", "latency s", "items"]], width="stretch", hide_index=True,
+                     column_config={"accuracy %": st.column_config.ProgressColumn("accuracy %", min_value=0, max_value=100, format="%.1f"),
+                                    "$ per 1,000 q": st.column_config.NumberColumn(format="$%.2f")})
+        c1, c2 = st.columns(2)
+        c1.caption("Accuracy (expert-verified, %)")
+        c1.bar_chart(show.set_index("model")["accuracy %"], horizontal=True, color="#c0392b")
+        c2.caption("Cost per 1,000 questions (USD)")
+        c2.bar_chart(show.set_index("model")["$ per 1,000 q"], horizontal=True, color="#5b6170")
         n_auto = sum(v == "auto" for v in states.values()); n_tot = sum(v != "rejected" for v in states.values())
         if n_tot:
             st.metric("Expert time saved", f"{n_auto/n_tot*100:.0f}%", f"{n_tot-n_auto} of {n_tot} questions needed a human")
