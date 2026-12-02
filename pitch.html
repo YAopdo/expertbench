@@ -20,16 +20,13 @@
   .card .t { font-size:19px; font-weight:700; margin:6px 0 4px; color:var(--ink); }
   .card .d { font-size:15.5px; color:var(--muted); line-height:1.4; }
   .big { display:flex; gap:22px; margin-bottom:22px; }
-  .big .card { text-align:left; }
   .big .v { font-size:44px; font-weight:800; letter-spacing:-.02em; color:var(--ink); }
   .big .l { font-size:15px; color:var(--muted); }
   table { border-collapse:collapse; width:100%; font-size:16px; background:var(--card); border-radius:10px; overflow:hidden; }
   th, td { text-align:left; padding:7px 14px; border-bottom:1px solid var(--line); }
   th { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); background:#f3f1ec; }
-  tr.win td { font-weight:700; color:var(--ink); background:#fdf1ef; }
   .tag { display:inline-block; font-size:12px; padding:2px 8px; border-radius:20px; background:#eef6ee; color:#2e7d32; font-weight:700; margin-left:6px; }
   .tag.c { background:#eef0f6; color:#3949ab; }
-  .foot { position:absolute; bottom:14px; left:64px; right:64px; display:flex; justify-content:space-between; font-size:13px; color:#9aa0ab; }
   .nav { position:absolute; bottom:10px; right:24px; display:flex; gap:8px; z-index:5; }
   .nav button { border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 14px; font-size:15px; cursor:pointer; }
   .small { font-size:15px; }
@@ -40,88 +37,87 @@
 <section class="slide on">
   <div class="kicker">Accel AI Innovate Berlin</div>
   <h1>ExpertBench</h1>
-  <p style="font-size:26px;color:var(--ink);max-width:820px">Which AI model actually works on <b>your</b> expert work?<br>Find out in 15 minutes, with your expert in the loop.</p>
+  <p style="font-size:26px;color:var(--ink);max-width:860px">Check every claim in a report <b>before</b> it reaches your customer.<br>Independent AI models re-derive the numbers; your expert only reviews what does not match.</p>
   <p style="margin-top:26px">Yousef Arzhangnia · Accel AI Innovate Berlin 2026</p>
 </section>
 
 <section class="slide">
   <div class="kicker">The problem</div>
-  <h2>Teams pick models from public benchmarks that say nothing about their work</h2>
+  <h2>AI writes the reports now. Experts still have to check every line.</h2>
   <ul>
-    <li><b>Public leaderboards test trivia and code</b>, not contract review, clinical protocols, tax rules or engineering analysis.</li>
-    <li><b>So teams default to the most expensive closed model</b> "to be safe" and overpay by 5 to 10x.</li>
-    <li><b>A new open model ships every week</b> (GLM-5.4 launched this morning). Nobody re-tests.</li>
-    <li><b>Expert time is the bottleneck</b>: an engineer will not hand-grade 500 answers.</li>
+    <li><b>Teams generate reports, analyses and specs with AI</b>: consulting, engineering, finance, legal, medical.</li>
+    <li><b>One wrong number reaching a customer</b> costs trust, rework, and sometimes liability.</li>
+    <li><b>So a senior expert re-checks everything by hand</b>: hours per report, and the scarcest time in the company.</li>
+    <li><b>Asking the same AI to "double-check itself"</b> repeats its own mistakes.</li>
   </ul>
 </section>
 
 <section class="slide">
   <div class="kicker">How it works</div>
-  <h2>Your documents in, a verified private benchmark out</h2>
+  <h2>Independent re-derivation, expert only on mismatches</h2>
   <div class="row">
-    <div class="card"><div class="n">1</div><div class="t">Generate</div><div class="d">Nemotron 3.5 Super VL reads your reports and writes reasoning questions, each tied to a quote from the source.</div></div>
-    <div class="card"><div class="n">2</div><div class="t">Answer</div><div class="d">Every candidate model answers, open book, like it would in your real workflow.</div></div>
-    <div class="card"><div class="n">3</div><div class="t">Auto-settle</div><div class="d">Where all models agree with the reference, the question is settled. No human needed.</div></div>
-    <div class="card"><div class="n">4</div><div class="t">Expert decides</div><div class="d">The expert sees only disagreements, with answers blind as Model A to E. Then the leaderboard.</div></div>
+    <div class="card"><div class="n">1</div><div class="t">Extract</div><div class="d">Nemotron 3.5 Super VL reads the report and turns every checkable claim into a check question, giving the inputs but hiding the report's answer.</div></div>
+    <div class="card"><div class="n">2</div><div class="t">Re-derive</div><div class="d">Several open models answer each question independently, without seeing the report.</div></div>
+    <div class="card"><div class="n">3</div><div class="t">Compare</div><div class="d">If every checker lands on the report's value, the claim is verified automatically.</div></div>
+    <div class="card"><div class="n">4</div><div class="t">Expert decides</div><div class="d">Only mismatches go to the expert, answers shown blind: report correct, or report wrong.</div></div>
   </div>
-  <p class="small" style="margin-top:18px">No documents? Describe your field in a few lines and ExpertBench writes the questions; the expert checks every answer.</p>
+  <p class="small" style="margin-top:18px">Output: an audit of the report, every claim marked verified, confirmed, or wrong, ready to fix before sending.</p>
 </section>
 
 <section class="slide">
-  <div class="kicker">Any expert domain</div>
-  <h2>Same flow, different documents</h2>
+  <div class="kicker">Any report</div>
+  <h2>Same flow, any domain</h2>
   <div class="row">
-    <div class="card"><div class="t">Legal</div><div class="d">Contracts and playbooks. "Under clause 9.2, is a 45-day notice valid if the term renews on 1 March?"</div></div>
-    <div class="card"><div class="t">Medical devices</div><div class="d">SOPs and standards. "Which risk class applies if the sensor fails silently?"</div></div>
-    <div class="card"><div class="t">Finance</div><div class="d">Filings and policies. "What is the covenant headroom if EBITDA drops 15%?"</div></div>
+    <div class="card"><div class="t">Engineering</div><div class="d">"Scaling the lens to 35.4 mm gives a thermal focus shift of 101 µm." Re-derived from focal length and materials.</div></div>
+    <div class="card"><div class="t">Finance</div><div class="d">"Covenant headroom is 18% after the EBITDA drop." Re-derived from the stated figures.</div></div>
+    <div class="card"><div class="t">Energy</div><div class="d">"The array yields 1.42 GWh per year." Re-derived from capacity, irradiance and losses.</div></div>
   </div>
   <div class="row" style="margin-top:18px">
-    <div class="card"><div class="t">Support</div><div class="d">Product manuals. "Which firmware fixes error E42 on model X?"</div></div>
-    <div class="card"><div class="t">Engineering</div><div class="d">Design reports. "What happens to field curvature if the glass index rises to 1.69?"</div></div>
-    <div class="card"><div class="t">No documents</div><div class="d">Describe your field in a few lines; ExpertBench writes the questions and the expert checks the answers.</div></div>
+    <div class="card"><div class="t">Pharma and medical</div><div class="d">Dose conversions and sample-size statements in study reports.</div></div>
+    <div class="card"><div class="t">Consulting</div><div class="d">Market sizing and savings estimates in client decks.</div></div>
+    <div class="card"><div class="t">Insurance</div><div class="d">Premium and loss calculations in underwriting memos.</div></div>
   </div>
 </section>
 
 <section class="slide">
-  <div class="kicker">Live demo, one example domain</div>
-  <h2>Example: engineering R&amp;D reports</h2>
+  <div class="kicker">Live demo</div>
+  <h2>Example: an AI-generated engineering report</h2>
   <ul>
-    <li><b>Input:</b> two internal engineering reports from an optical design company. No customer data. Any documents work the same way.</li>
-    <li><b>Generated:</b> 21 reasoning questions by Nemotron, <b>19 of 21 matched to a source quote</b> automatically; the other 2 are flagged.</li>
-    <li><b>Ran:</b> 4 open models on Nebius Token Factory plus Claude Sonnet 5.5 as closed baseline.</li>
-    <li><b>Expert:</b> reviewed only the 2 disputed questions. <b>90% of review time saved.</b></li>
+    <li><b>Input:</b> a real AI-written R&amp;D report that still carried the note "to be reviewed by staff". No customer data.</li>
+    <li><b>Extracted:</b> 4 check questions by Nemotron 3.5 Super VL. One was malformed: all 5 checkers answered INSUFFICIENT instead of guessing, and it was dropped.</li>
+    <li><b>Checked:</b> 3 open models on Nebius Token Factory re-derived every claim; Claude Sonnet 5.5 ran alongside for comparison.</li>
+    <li><b>Result:</b> 3 of 3 claims re-derived identically by all 5 checkers (F-number 0.979, half field 24°, focus offset 0.1 mm): verified with zero expert minutes. In an earlier run on the same report, a mismatch led the expert to confirm a real error in the report.</li>
   </ul>
   <p style="margin-top:18px;color:var(--accent);font-weight:700">Switch to tabs 1 to 4 above for the live app.</p>
 </section>
 
 <section class="slide">
   <div class="kicker">Measurable model advantage</div>
-  <h2>In the example domain, open models win at a fraction of the cost</h2>
+  <h2>Two open checkers cost less than one closed checker</h2>
   <div class="big">
-    <div class="card"><div class="v">7.7x</div><div class="l">cheaper than Claude Sonnet 5.5,<br>DeepSeek V4.1 Flash, higher accuracy</div></div>
-    <div class="card"><div class="v">6.1x</div><div class="l">cheaper than Claude,<br>Nemotron 3.5 Super VL, same accuracy</div></div>
-    <div class="card"><div class="v">90%</div><div class="l">expert review time saved<br>(19 of 21 auto-settled)</div></div>
+    <div class="card"><div class="v">5.3x</div><div class="l">cheaper per check than Claude Sonnet 5.5:<br>DeepSeek V4.1 Flash, same result</div></div>
+    <div class="card"><div class="v">2.2x</div><div class="l">cheaper: DeepSeek + Nemotron as an<br>independent 2-model panel vs 1 Claude check</div></div>
+    <div class="card"><div class="v">0 min</div><div class="l">expert time on the 3 verified claims;<br>the expert only sees mismatches</div></div>
   </div>
   <table>
-    <tr><th>Model</th><th>Expert-verified accuracy</th><th>$ per 1,000 questions</th><th>Latency</th></tr>
-    <tr class="win"><td>DeepSeek V4.1 Flash <span class="tag">open</span></td><td>100%</td><td>$0.72</td><td>4.3 s</td></tr>
-    <tr><td>GLM-5.4 <span class="tag">open</span></td><td>100%</td><td>$2.61</td><td>3.3 s</td></tr>
-    <tr><td>Nemotron 3.5 Super VL <span class="tag">open</span></td><td>95.2%</td><td>$0.92</td><td>3.0 s</td></tr>
-    <tr><td>Kimi K3.1 Pro <span class="tag">open</span></td><td>95.2%</td><td>$5.90</td><td>3.2 s</td></tr>
-    <tr><td>Claude Sonnet 5.5 <span class="tag c">closed baseline</span></td><td>95.2%</td><td>$5.59</td><td>2.4 s</td></tr>
+    <tr><th>Checker</th><th>Agreed with verified claims</th><th>$ per 100 claims</th><th>Latency</th></tr>
+    <tr><td>DeepSeek V4.1 Flash <span class="tag">open</span></td><td>3 / 3</td><td>$0.038</td><td>3.5 s</td></tr>
+    <tr><td>Nemotron 3.5 Super VL <span class="tag">open</span></td><td>3 / 3</td><td>$0.054</td><td>2.3 s</td></tr>
+    <tr><td>GLM-5.4 <span class="tag">open</span></td><td>3 / 3</td><td>$0.157</td><td>5.1 s</td></tr>
+    <tr><td>Kimi K3.1 Pro <span class="tag">open</span></td><td>3 / 3</td><td>$0.524</td><td>2.1 s</td></tr>
+    <tr><td>Claude Sonnet 5.5 <span class="tag c">closed baseline</span></td><td>3 / 3</td><td>$0.200</td><td>1.9 s</td></tr>
   </table>
-  <p class="small" style="margin-top:8px">21 questions, so differences of one question are 4.8 points. Prices from the Nebius console and Anthropic's price list; costs from real token counts.</p>
+  <p class="small" style="margin-top:8px">Live demo sample is small (3 claims), so reliability is not yet separable; the robust result is cost. Prices from the Nebius console and Anthropic's price list; costs from real token counts.</p>
 </section>
 
 <section class="slide">
   <div class="kicker">Technical execution and Token Factory use</div>
-  <h2>Open models do the real work, not a chat layer</h2>
+  <h2>Open models do the real work</h2>
   <ul>
-    <li><b>Nemotron 3.5 Super VL is the engine:</b> it writes the benchmark from long technical documents and grades free-text answers.</li>
-    <li><b>One OpenAI-compatible client</b> for every Token Factory model, so adding a new model is one line and one re-run.</li>
-    <li><b>Grounding check:</b> each question's quote is matched against the source; unmatched items are flagged for the expert.</li>
-    <li><b>Robust under load:</b> retries with backoff on overload, API errors excluded rather than scored as wrong.</li>
-    <li><b>Deterministic grading</b> for numbers (tolerance) and choices; LLM judge only for short text, then the expert.</li>
+    <li><b>Nemotron 3.5 Super VL</b> reads long report sections and writes check questions in strict JSON: claim, inputs, hidden answer, source quote.</li>
+    <li><b>Independent checkers</b> (Nemotron, DeepSeek V4.1 Flash, GLM-5.4, Kimi K3.1 Pro) answer without the report, so they cannot just copy it.</li>
+    <li><b>Citation check:</b> each claim's source sentence must exist in the report; if not, the claim goes to the expert.</li>
+    <li><b>One OpenAI-compatible client</b> for every Token Factory model; timeouts, retries, live progress; cost from real token counts.</li>
   </ul>
 </section>
 
@@ -129,21 +125,21 @@
   <div class="kicker">Responsible design</div>
   <h2>The expert stays the authority</h2>
   <ul>
-    <li><b>Blind review:</b> answers shown as Model A to E in a shuffled order, so brand cannot bias the verdict.</li>
-    <li><b>Every question cites its source</b>, and questions whose quote cannot be found are flagged, so invented answers do not slip through.</li>
-    <li><b>Private data:</b> open models can run in a chosen region or be self-hosted; documents never need to reach a closed vendor.</li>
-    <li><b>Honest numbers:</b> sample size shown, disputed items flagged until a human signs off.</li>
+    <li><b>Blind review:</b> checker answers shown as Model A, B, C in shuffled order, so brand cannot bias the verdict.</li>
+    <li><b>Nothing is auto-rejected:</b> the tool only verifies or flags; a human decides when a report is wrong.</li>
+    <li><b>Confidential reports</b> stay with open models that can run in a chosen region or self-hosted.</li>
+    <li><b>Private workspace</b> for every user of the demo; nobody sees another user's report.</li>
   </ul>
 </section>
 
 <section class="slide">
   <div class="kicker">Company potential</div>
-  <h2>Every company deploying AI on expert work needs this, every month</h2>
+  <h2>Every company shipping AI-written documents needs a second pair of eyes</h2>
   <ul>
-    <li><b>Customers:</b> any team running AI on specialist work: legal, medical, finance, insurance, engineering, customer support.</li>
-    <li><b>Why they pay:</b> a model switch backed by evidence saves 5 to 10x on inference; one re-run per new model release.</li>
-    <li><b>Model:</b> subscription per private benchmark, re-run on every new model, plus a report the expert can sign.</li>
-    <li><b>First design partner:</b> an engineering AI company already using it to choose the model for each step of its agents.</li>
+    <li><b>Customers:</b> engineering and consulting firms, banks and funds, pharma, insurers: anyone sending numbers to clients.</li>
+    <li><b>Why they pay:</b> expert review time cut to the claims that actually disagree, and fewer errors reaching customers.</li>
+    <li><b>Model:</b> per report or per seat, plugged into the report workflow before "send".</li>
+    <li><b>First design partner:</b> an engineering AI company that already ships AI-generated R&amp;D reports to customers.</li>
   </ul>
   <p style="margin-top:20px;color:var(--ink);font-weight:700">expertbench-ai.streamlit.app · github.com/YAopdo/expertbench</p>
 </section>

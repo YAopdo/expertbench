@@ -520,10 +520,10 @@ with tab4:
             st.dataframe(lb[["model", "type", "reliability", "$ per 100 claims", "latency_s", "claims"]], width="stretch", hide_index=True,
                          column_config={"reliability": st.column_config.ProgressColumn("reliability %", min_value=0, max_value=100, format="%.1f"),
                                         "$ per 100 claims": st.column_config.NumberColumn(format="$%.3f")})
-            o = lb[lb["type"] != "closed"]; c = lb[lb["type"] == "closed"]
-            if len(o) and len(c):
-                panel_cost = o["$ per 100 claims"].sum(); closed_cost = c["$ per 100 claims"].iloc[0]
-                st.metric("Whole open-model panel vs one closed checker",
+            o = lb[lb["type"] != "closed"].sort_values("$ per 100 claims"); c = lb[lb["type"] == "closed"]
+            if len(o) >= 2 and len(c):
+                pair = o.head(2); panel_cost = pair["$ per 100 claims"].sum(); closed_cost = c["$ per 100 claims"].iloc[0]
+                st.metric("Two cheapest open checkers vs one closed checker",
                           f"${panel_cost:.3f} vs ${closed_cost:.3f} per 100 claims",
-                          f"{len(o)} open checkers cost {closed_cost/panel_cost:.1f}x less than 1 closed checker" if panel_cost else None)
+                          f"{' + '.join(pair['model'])}: {closed_cost/panel_cost:.1f}x cheaper" if panel_cost else None)
             st.caption(f"Sample: {n} claims. Treat small differences as ties.")
