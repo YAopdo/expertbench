@@ -249,10 +249,14 @@ with st.sidebar:
     S["closed"] = extra
     closed = [x.strip() for x in extra.split(",") if x.strip()]
     all_models = neb + closed
-    gen_model = st.selectbox("Generator (writes the benchmark)", all_models,
-                             index=next((i for i, m in enumerate(all_models) if "nemotron" in m.lower()), 0) if all_models else None)
-    judge_model = st.selectbox("Judge (grades short answers)", all_models,
-                               index=next((i for i, m in enumerate(all_models) if "nemotron" in m.lower()), 0) if all_models else None)
+    def pick(ms):
+        for key in ("nemotron-3.5-super", "nemotron-super", "super", "nemotron"):
+            for i, m in enumerate(ms):
+                ml = m.lower()
+                if "nemotron" in ml and key in ml and "embed" not in ml: return i
+        return 0
+    gen_model = st.selectbox("Generator (writes the benchmark)", all_models, index=pick(all_models) if all_models else None)
+    judge_model = st.selectbox("Judge (grades short answers)", all_models, index=pick(all_models) if all_models else None)
     st.subheader("Prices (USD per 1M tokens: in, out)")
     prices = S.setdefault("prices", {})
     for m in sorted(set([gen_model, judge_model] + S.get("bench_models", []) + closed) - {None}):
@@ -274,11 +278,20 @@ with tab1:
             save_state(); st.success(f"{len(S['items'])} items in the pool")
     files = st.file_uploader("Expert documents (PDF, Word, MD, TXT)", accept_multiple_files=True)
     if files and st.button("Add documents"):
-        for f in files:
+        have = {d["name"] for d in S["docs"]}
+        new = [f for f in files if f.name not in have]
+        for f in new:
             S["docs"].append({"name": f.name, "text": extract_text(f)})
-        save_state(); st.success(f"{len(files)} added")
+        save_state(); st.success(f"{len(new)} added")
+    # drop duplicates left from earlier sessions
+    seen, uniq = set(), []
+    for d in S["docs"]:
+        if d["name"] not in seen: seen.add(d["name"]); uniq.append(d)
+    S["docs"] = uniq
     for d in S["docs"]:
         st.write(f"**{d['name']}** · {len(d['text']):,} chars · {len(chunks(d['text']))} chunks")
+    if S["docs"] and st.button("Clear documents"):
+        S["docs"] = []; save_state(); st.rerun()
     c1, c2 = st.columns(2)
     per_chunk = c1.number_input("Questions per chunk", 1, 8, 3)
     max_chunks = c2.number_input("Max chunks per document", 1, 40, 6)
