@@ -371,7 +371,7 @@ def item_state(run, it, rows):
     """auto = every model agreed with the reference; dispute = needs the expert; verified = expert done."""
     if it["status"] == "rejected": return "rejected"
     if it.get("verified_run") == run: return "verified"
-    rs = [r for r in rows if r["item"] == it["id"]]
+    rs = [r for r in rows if r["item"] == it["id"] and not str(r.get("how", "")).startswith("error")]
     if rs and all(r["score"] == 1 for r in rs): return "auto"
     return "dispute"
 
@@ -389,6 +389,13 @@ with tab2:
     S["bench_models"] = bench_models
     open_book = st.toggle("Open book: each model gets the source passage (how teams actually use models on their documents)", value=True)
     st.write(f"{len(pool)} questions × {len(bench_models)} models = {len(pool)*len(bench_models)} answers")
+    if bench_models and st.button("Test each model (one short call)"):
+        for m in bench_models:
+            try:
+                txt, u, dt = call(m, [{"role": "user", "content": "Reply with the word OK."}], max_tokens=600)
+                st.success(f"{m}: '{txt.strip()[:40]}' in {dt:.1f}s")
+            except Exception as e:
+                st.error(f"{m}: {e}")
     if pool and bench_models and st.button("Run all models", type="primary"):
         S["runs"] += run_bench(bench_models, pool, judge_model, open_book); save_state()
         st.success("Done. Go to 3 Expert review.")
@@ -444,6 +451,12 @@ with tab4:
         states = {iid: item_state(run, itemmap[iid], rows) for iid in {r["item"] for r in rows} if iid in itemmap}
         d = pd.DataFrame([dict(r, final=final_score(run, r), cost=cost(r["model"], {"in": r.get("tok_in", 0), "out": r.get("tok_out", 0)}))
                           for r in rows if states.get(r["item"]) != "rejected"])
+        errs = d[d["how"].astype(str).str.startswith("error")] if len(d) else d
+        if len(errs):
+            st.error(f"{len(errs)} answers failed with an API error and are left out: " +
+                     "; ".join(f"{m} ({n})" for m, n in errs.groupby("model").size().items()) +
+                     f". First error: {errs.iloc[0]['how'][:300]}")
+            d = d[~d.index.isin(errs.index)]
         pending = sum(v == "dispute" for v in states.values())
         if pending: st.warning(f"{pending} disputed questions not yet reviewed by the expert; they count with the automatic grade.")
         lb = d.groupby("model").agg(accuracy=("final", "mean"), items=("final", "size"),
