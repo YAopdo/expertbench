@@ -372,6 +372,14 @@ def item_state(run, it, rows):
 
 with tab2:
     pool = [i for i in S["items"] if i["status"] != "rejected"]
+    RECOMMENDED = ["nemotron-3.5-super-vl", "deepseek-v4.1-flash-1017", "kimi-k3.1-pro", "glm-5.4"]
+    if st.button("Use recommended lineup (4 open models + closed baselines)"):
+        lineup = []
+        for pat in RECOMMENDED:
+            hit = [m for m in neb if pat in m.lower() and not m.lower().endswith("-fast")]
+            if hit: lineup.append(sorted(hit, key=len)[0])
+        lineup += [c for c in closed if secret(PROVIDERS[c.split(":")[0]]["env"])]
+        S["bench_models"] = lineup; save_state(); st.rerun()
     bench_models = st.multiselect("Models to compare", all_models, default=[m for m in S.get("bench_models", []) if m in all_models])
     S["bench_models"] = bench_models
     open_book = st.toggle("Open book: each model gets the source passage (how teams actually use models on their documents)", value=True)
