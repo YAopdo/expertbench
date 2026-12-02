@@ -72,7 +72,7 @@
   <h2>Opdo's own optics R&amp;D reports</h2>
   <ul>
     <li><b>Input:</b> two internal reports (endoscope relay redesign, athermal LWIR lens). No customer data.</li>
-    <li><b>Generated:</b> 21 reasoning questions by Nemotron, <b>21 of 21 grounded</b> in a source quote.</li>
+    <li><b>Generated:</b> 21 reasoning questions by Nemotron, <b>19 of 21 matched to a source quote</b> automatically; the other 2 are flagged.</li>
     <li><b>Ran:</b> 4 open models on Nebius Token Factory plus Claude Sonnet 5.5 as closed baseline.</li>
     <li><b>Expert:</b> reviewed only the 2 disputed questions. <b>90% of review time saved.</b></li>
   </ul>
@@ -104,7 +104,7 @@
   <ul>
     <li><b>Nemotron 3.5 Super VL is the engine:</b> it writes the benchmark from long technical documents and grades free-text answers.</li>
     <li><b>One OpenAI-compatible client</b> for every Token Factory model, so adding a new model is one line and one re-run.</li>
-    <li><b>Grounding check:</b> each question's quote is matched against the source; ungrounded items are filtered automatically.</li>
+    <li><b>Grounding check:</b> each question's quote is matched against the source; unmatched items are flagged for the expert.</li>
     <li><b>Robust under load:</b> retries with backoff on overload, API errors excluded rather than scored as wrong.</li>
     <li><b>Deterministic grading</b> for numbers (tolerance) and choices; LLM judge only for short text, then the expert.</li>
   </ul>
@@ -115,7 +115,7 @@
   <h2>The expert stays the authority</h2>
   <ul>
     <li><b>Blind review:</b> answers shown as Model A to E in a shuffled order, so brand cannot bias the verdict.</li>
-    <li><b>Every question cites its source</b>, so nothing is graded against an invented answer.</li>
+    <li><b>Every question cites its source</b>, and questions whose quote cannot be found are flagged, so invented answers do not slip through.</li>
     <li><b>Private data:</b> open models can run in a chosen region or be self-hosted; documents never need to reach a closed vendor.</li>
     <li><b>Honest numbers:</b> sample size shown, disputed items flagged until a human signs off.</li>
   </ul>

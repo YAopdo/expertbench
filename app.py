@@ -525,6 +525,9 @@ with tab4:
         st.dataframe(show[["model", "type", "accuracy %", "$ per 1,000 q", "latency s", "items"]], width="stretch", hide_index=True,
                      column_config={"accuracy %": st.column_config.ProgressColumn("accuracy %", min_value=0, max_value=100, format="%.1f"),
                                     "$ per 1,000 q": st.column_config.NumberColumn(format="$%.2f")})
+        n_q = int(lb["items"].max()) if len(lb) else 0
+        if n_q:
+            st.caption(f"Sample size: {n_q} questions, so one question equals {100/n_q:.1f} accuracy points. Treat small gaps as ties.")
         c1, c2 = st.columns(2)
         c1.caption("Accuracy (expert-verified, %)")
         c1.bar_chart(show.set_index("model")["accuracy %"], horizontal=True, color="#c0392b")
