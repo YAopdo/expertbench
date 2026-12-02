@@ -313,6 +313,11 @@ with st.sidebar:
             S["nebius_models"] = sorted(m.id for m in client("nebius").models.list().data); save_state()
         except Exception as e:
             st.error(e)
+    if not S.get("nebius_models"):  # load once automatically, e.g. after an app restart
+        try:
+            S["nebius_models"] = sorted(m.id for m in client("nebius").models.list().data); save_state()
+        except Exception as e:
+            st.warning(f"Could not load the Nebius model list: {e}")
     neb = [f"nebius:{m}" for m in S.get("nebius_models", [])]
     if "4-5" in S.get("closed", "") or "gpt-4.1" in S.get("closed", ""):  # migrate old default
         S["closed"] = "anthropic:claude-sonnet-5-5"
