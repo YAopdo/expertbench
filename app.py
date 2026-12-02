@@ -17,9 +17,13 @@ PROVIDERS = {
 }
 
 # ---------- state ----------
+SEED_FILE = Path(__file__).with_name("seed_state.json")
+
 def load_state():
     if STATE_FILE.exists():
         return json.loads(STATE_FILE.read_text())
+    if SEED_FILE.exists():  # demo snapshot, restored after an app restart
+        return json.loads(SEED_FILE.read_text())
     return {"docs": [], "items": [], "runs": [], "gen_stats": []}
 
 def save_state():
@@ -268,6 +272,11 @@ def run_bench(models, items, judge_model, open_book=True):
 
 # ---------- UI ----------
 st.set_page_config(page_title="ExpertBench", layout="wide")
+if st.query_params.get("snapshot") == "1":  # export for the demo seed (no document text)
+    snap = {k: v for k, v in S.items() if k != "docs"}
+    snap["items"] = [{k: v for k, v in i.items() if k != "context"} for i in S["items"]]
+    st.code(json.dumps(snap, separators=(",", ":")), language=None, wrap_lines=True)
+    st.stop()
 st.title("ExpertBench")
 st.caption("Your expertise, turned into a benchmark. Find the model that actually works in your field.")
 
