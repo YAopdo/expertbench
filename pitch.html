@@ -41,14 +41,14 @@
   <div class="kicker">Accel AI Innovate Berlin</div>
   <h1>ExpertBench</h1>
   <p style="font-size:26px;color:var(--ink);max-width:820px">Which AI model actually works on <b>your</b> expert work?<br>Find out in 15 minutes, with your expert in the loop.</p>
-  <p style="margin-top:26px">Yousef Arzhangnia, co-founder, Opdo (AI-native optical design)</p>
+  <p style="margin-top:26px">Yousef Arzhangnia · Accel AI Innovate Berlin 2026</p>
 </section>
 
 <section class="slide">
   <div class="kicker">The problem</div>
   <h2>Teams pick models from public benchmarks that say nothing about their work</h2>
   <ul>
-    <li><b>Public leaderboards test trivia and code</b>, not tolerance analysis, regulatory filings or lens design.</li>
+    <li><b>Public leaderboards test trivia and code</b>, not contract review, clinical protocols, tax rules or engineering analysis.</li>
     <li><b>So teams default to the most expensive closed model</b> "to be safe" and overpay by 5 to 10x.</li>
     <li><b>A new open model ships every week</b> (GLM-5.4 launched this morning). Nobody re-tests.</li>
     <li><b>Expert time is the bottleneck</b>: an engineer will not hand-grade 500 answers.</li>
@@ -68,10 +68,25 @@
 </section>
 
 <section class="slide">
-  <div class="kicker">Live demo</div>
-  <h2>Opdo's own optics R&amp;D reports</h2>
+  <div class="kicker">Any expert domain</div>
+  <h2>Same flow, different documents</h2>
+  <div class="row">
+    <div class="card"><div class="t">Legal</div><div class="d">Contracts and playbooks. "Under clause 9.2, is a 45-day notice valid if the term renews on 1 March?"</div></div>
+    <div class="card"><div class="t">Medical devices</div><div class="d">SOPs and standards. "Which risk class applies if the sensor fails silently?"</div></div>
+    <div class="card"><div class="t">Finance</div><div class="d">Filings and policies. "What is the covenant headroom if EBITDA drops 15%?"</div></div>
+  </div>
+  <div class="row" style="margin-top:18px">
+    <div class="card"><div class="t">Support</div><div class="d">Product manuals. "Which firmware fixes error E42 on model X?"</div></div>
+    <div class="card"><div class="t">Engineering</div><div class="d">Design reports. "What happens to field curvature if the glass index rises to 1.69?"</div></div>
+    <div class="card"><div class="t">No documents</div><div class="d">Describe your field in a few lines; ExpertBench writes the questions and the expert checks the answers.</div></div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Live demo, one example domain</div>
+  <h2>Example: engineering R&amp;D reports</h2>
   <ul>
-    <li><b>Input:</b> two internal reports (endoscope relay redesign, athermal LWIR lens). No customer data.</li>
+    <li><b>Input:</b> two internal engineering reports from an optical design company. No customer data. Any documents work the same way.</li>
     <li><b>Generated:</b> 21 reasoning questions by Nemotron, <b>19 of 21 matched to a source quote</b> automatically; the other 2 are flagged.</li>
     <li><b>Ran:</b> 4 open models on Nebius Token Factory plus Claude Sonnet 5.5 as closed baseline.</li>
     <li><b>Expert:</b> reviewed only the 2 disputed questions. <b>90% of review time saved.</b></li>
@@ -81,7 +96,7 @@
 
 <section class="slide">
   <div class="kicker">Measurable model advantage</div>
-  <h2>Open models win on our work, at a fraction of the cost</h2>
+  <h2>In the example domain, open models win at a fraction of the cost</h2>
   <div class="big">
     <div class="card"><div class="v">7.7x</div><div class="l">cheaper than Claude Sonnet 5.5,<br>DeepSeek V4.1 Flash, higher accuracy</div></div>
     <div class="card"><div class="v">6.1x</div><div class="l">cheaper than Claude,<br>Nemotron 3.5 Super VL, same accuracy</div></div>
@@ -125,10 +140,10 @@
   <div class="kicker">Company potential</div>
   <h2>Every company deploying AI on expert work needs this, every month</h2>
   <ul>
-    <li><b>Customers:</b> engineering consultancies, medical devices, legal and regulatory, any team paying for AI on specialist work.</li>
+    <li><b>Customers:</b> any team running AI on specialist work: legal, medical, finance, insurance, engineering, customer support.</li>
     <li><b>Why they pay:</b> a model switch backed by evidence saves 5 to 10x on inference; one re-run per new model release.</li>
     <li><b>Model:</b> subscription per private benchmark, re-run on every new model, plus a report the expert can sign.</li>
-    <li><b>First customer is us:</b> Opdo runs AI agents on optical design and will use ExpertBench to choose the model for each agent step.</li>
+    <li><b>First design partner:</b> an engineering AI company already using it to choose the model for each step of its agents.</li>
   </ul>
   <p style="margin-top:20px;color:var(--ink);font-weight:700">expertbench-ai.streamlit.app · github.com/YAopdo/expertbench</p>
 </section>
