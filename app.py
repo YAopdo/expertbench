@@ -388,8 +388,11 @@ with tab2:
             hit = [m for m in neb if pat in m.lower() and not m.lower().endswith("-fast")]
             if hit: lineup.append(sorted(hit, key=len)[0])
         lineup += [c for c in closed if secret(PROVIDERS[c.split(":")[0]]["env"])]
-        S["bench_models"] = lineup; save_state(); st.rerun()
-    bench_models = st.multiselect("Models to compare", all_models, default=[m for m in S.get("bench_models", []) if m in all_models])
+        S["bench_models"] = lineup; save_state(); st.session_state["bm"] = lineup; st.rerun()
+    if "bm" not in st.session_state:
+        st.session_state["bm"] = [m for m in S.get("bench_models", []) if m in all_models]
+    st.session_state["bm"] = [m for m in st.session_state["bm"] if m in all_models]
+    bench_models = st.multiselect("Models to compare", all_models, key="bm")
     S["bench_models"] = bench_models
     open_book = st.toggle("Open book: each model gets the source passage (how teams actually use models on their documents)", value=True)
     st.write(f"{len(pool)} questions × {len(bench_models)} models = {len(pool)*len(bench_models)} answers")
