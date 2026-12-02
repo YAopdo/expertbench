@@ -318,7 +318,7 @@ with st.sidebar:
             S["nebius_models"] = sorted(m.id for m in client("nebius").models.list().data); save_state()
         except Exception as e:
             st.warning(f"Could not load the Nebius model list: {e}")
-    neb = [f"nebius:{m}" for m in S.get("nebius_models", [])]
+    neb = [f"nebius:{m}" for m in S.get("nebius_models", []) if not re.search(r"embed|flux|rerank|guard|whisper|tts", m, re.I)]
     if "4-5" in S.get("closed", "") or "gpt-4.1" in S.get("closed", ""):  # migrate old default
         S["closed"] = "anthropic:claude-sonnet-5-5"
     extra = st.text_input("Closed baselines (comma separated)", S.get("closed", "anthropic:claude-sonnet-5-5"))
@@ -410,8 +410,8 @@ def claim_state(run, it, rows):
 
 with tab2:
     st.write("Each checker answers the check questions **without seeing the report**, then its answer is compared with what the report claims.")
-    RECOMMENDED = ["deepseek-v4.1-flash-1017", "glm-5.4", "kimi-k3.1-pro"]
-    if st.button("Use recommended checkers (3 open models + Claude for comparison)"):
+    RECOMMENDED = ["nemotron-3.5-super-vl", "deepseek-v4.1-flash-1017", "glm-5.4", "kimi-k3.1-pro"]
+    if st.button("Use recommended checkers (4 open models + Claude for comparison)"):
         lineup = []
         for pat in RECOMMENDED:
             hit = [m for m in neb if pat in m.lower() and not m.lower().endswith("-fast")]
@@ -427,8 +427,7 @@ with tab2:
     st.write(f"{len(pool)} claims × {len(bench_models)} checkers = {len(pool)*len(bench_models)} independent checks")
     if pool and bench_models and st.button("Check all claims", type="primary"):
         S["runs"] += run_bench(bench_models, pool, judge_model, open_book=False)
-        for i in pool: i.pop("expert", None)
-        save_state(); st.success("Done. Go to 3 Expert review.")
+        save_state(); st.success("Done. Go to 3 Expert review. Earlier expert decisions on the report are kept.")
 
 with tab3:
     run = latest_run()
