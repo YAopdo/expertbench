@@ -47,7 +47,7 @@ S = st.session_state.S
 @st.cache_resource
 def client(provider):
     p = PROVIDERS[provider]
-    return OpenAI(api_key=secret(p["env"]), base_url=p["base_url"], timeout=90, max_retries=0)
+    return OpenAI(api_key=secret(p["env"]), base_url=p["base_url"], timeout=300, max_retries=0)
 
 def call(model_ref, messages, max_tokens=1500, temperature=0.2, json_mode=False):
     """model_ref = 'provider:model'. Returns text, usage dict, seconds."""
@@ -117,7 +117,11 @@ Find up to {n} CHECKABLE claims in the passage below: numeric results, calculati
 derived quantities, and cause-and-effect conclusions. Skip pure facts that cannot be re-derived (names, dates, versions).
 
 For each claim write a self-contained CHECK QUESTION that an independent expert could answer WITHOUT seeing the report:
-give the inputs and assumptions the report states, but NEVER the claimed result itself.
+- include EVERY number, formula input and assumption needed to derive the result (copy them from the report);
+- NEVER include the claimed result itself;
+- the result must follow from those inputs by calculation or standard textbook knowledge in one or a few steps.
+If a claim needs data that is not in the passage (simulation output, a measurement, a lookup in a patent), SKIP it.
+Quality over quantity: fewer good checks are better than many impossible ones.
 The "answer" is what the REPORT claims.
 
 Return JSON: {{"items": [{{
@@ -224,12 +228,13 @@ def ask_prompt(it, open_book=True):
         q += f"\nGive your final answer on the last line as 'ANSWER: <number>' in {it.get('unit') or 'the natural unit'}."
     else:
         q += "\nBe concise. Put your final answer on the last line as 'ANSWER: ...'."
-    return [{"role": "system", "content": "You are a domain expert. Think briefly, then answer."},
+    q += "\nIf the given information is not enough to derive it, answer 'ANSWER: INSUFFICIENT'."
+    return [{"role": "system", "content": "You are a domain expert. Work it out step by step but keep it short (under 300 words), then give the final line."},
             {"role": "user", "content": q}]
 
 def final_answer(text):
     m = re.findall(r"ANSWER:\s*(.+)", text)
-    return (m[-1] if m else text.strip().splitlines()[-1] if text.strip() else "").strip()
+    return m[-1].strip() if m else ""  # no explicit answer line = no answer
 
 def to_num(s):
     m = re.search(r"-?\d+(?:[.,]\d+)?(?:[eE][-+]?\d+)?", s.replace(",", "") if s.count(",") and "." in s else s.replace(",", "."))
@@ -260,7 +265,7 @@ def run_bench(models, items, judge_model, open_book=True):
     def one(job):
         m, it = job
         try:
-            txt, usage, dt = call(m, ask_prompt(it, open_book), max_tokens=3000)
+            txt, usage, dt = call(m, ask_prompt(it, open_book), max_tokens=8000)
             ans = final_answer(txt)
             score, how = grade(it, ans, judge_model)
             return dict(run=run_id, model=m, item=it["id"], topic=it.get("topic", ""), score=score, how=how,
@@ -454,7 +459,7 @@ with tab3:
                 st.caption(f"Check question sent to the models: {it['question']}")
                 if it["answer_type"] == "choice": st.caption("\n".join(it.get("choices", [])))
                 for k, r in enumerate(rs):
-                    st.markdown(f"{'✅' if r['score'] == 1 else '❌'} **Model {LABELS[k]}:** {r['answer'] or '_(no answer)_'}")
+                    st.markdown(f"{'✅' if r['score'] == 1 else '❌'} **Model {LABELS[k]}:** {r['answer'] or '_(no final answer)_'}")
                 with st.expander("Report source and reasoning"):
                     st.write(it.get("source_quote", "")); st.caption(it.get("reasoning", ""))
                 b1, b2, b3 = st.columns(3)
