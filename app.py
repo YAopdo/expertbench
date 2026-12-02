@@ -47,7 +47,16 @@ def call(model_ref, messages, max_tokens=1500, temperature=0.2, json_mode=False)
     if json_mode and provider != "anthropic":
         kw["response_format"] = {"type": "json_object"}
     t = time.time()
-    r = client(provider).chat.completions.create(**kw)
+    try:
+        r = client(provider).chat.completions.create(**kw)
+    except Exception as e:
+        status = getattr(e, "status_code", None)
+        if json_mode and status in (400, 422):  # model may not support response_format
+            kw.pop("response_format", None)
+            r = client(provider).chat.completions.create(**kw)
+        else:
+            body = getattr(e, "body", None) or getattr(e, "message", "") or str(e)
+            raise RuntimeError(f"{model_ref} -> HTTP {status}: {str(body)[:400]}") from None
     dt = time.time() - t
     u = r.usage
     return r.choices[0].message.content or "", {"in": u.prompt_tokens if u else 0, "out": u.completion_tokens if u else 0}, dt
@@ -275,9 +284,18 @@ with tab1:
     max_chunks = c2.number_input("Max chunks per document", 1, 40, 6)
     if S["docs"] and gen_model and st.button(f"Generate benchmark with {gen_model}", type="primary"):
         with st.spinner("Writing questions..."):
-            for d in S["docs"]:
-                S["items"] += generate(d, gen_model, per_chunk, max_chunks)
-        save_state(); st.success(f"{len(S['items'])} items in the pool")
+            try:
+                for d in S["docs"]:
+                    S["items"] += generate(d, gen_model, per_chunk, max_chunks)
+                save_state(); st.success(f"{len(S['items'])} items in the pool")
+            except Exception as e:
+                st.error(f"Generation failed: {e}")
+    if st.button("Test generator with a one-line call"):
+        try:
+            txt, u, dt = call(gen_model, [{"role": "user", "content": "Reply with the word OK."}], max_tokens=20)
+            st.success(f"{gen_model} answered '{txt.strip()}' in {dt:.1f}s ({u})")
+        except Exception as e:
+            st.error(str(e))
     if S["gen_stats"]:
         st.subheader("Generator stats")
         st.dataframe(pd.DataFrame(S["gen_stats"]), use_container_width=True)
