@@ -515,8 +515,8 @@ with tab4:
             rel = o.accuracy / c.accuracy * 100 if c.accuracy else 0
             ratio = c.cost_usd / o.cost_usd if o.cost_usd else float("nan")
             m1, m2, m3 = st.columns(3)
-            m1.metric("Recommended open model", o.model.split(":", 1)[1], f"{o.accuracy}% accuracy, cheapest at that score")
-            m2.metric("vs best closed model", f"{rel:.0f}% of its score", c.model.split(":", 1)[1])
+            m1.metric("Recommended open model", o.model.split("/")[-1].replace("-1017", ""), f"{o.accuracy}% accuracy, cheapest at that score")
+            m2.metric("vs best closed model", f"{rel:.0f}% of its score", "vs " + c.model.split(":", 1)[1])
             m3.metric("Cost", f"{ratio:.1f}x cheaper" if ratio == ratio else "set prices", f"{o.avg_latency_s}s vs {c.avg_latency_s}s latency")
         show = lb.copy()
         show.insert(1, "type", show["model"].map(lambda m: "open (Nebius)" if m.startswith("nebius:") else "closed"))
