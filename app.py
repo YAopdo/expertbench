@@ -478,14 +478,15 @@ with tab4:
         lb["cost_per_1000_q_usd"] = (lb["cost_usd"] / lb["items"] * 1000).round(3)
         lb["avg_latency_s"] = lb["avg_latency_s"].round(1)
         lb = lb.sort_values("accuracy", ascending=False)
-        best_closed = lb[~lb["model"].str.startswith("nebius:")].head(1)
-        best_open = lb[lb["model"].str.startswith("nebius:")].head(1)
+        rank = lb.sort_values(["accuracy", "cost_usd"], ascending=[False, True])  # ties go to the cheaper model
+        best_closed = rank[~rank["model"].str.startswith("nebius:")].head(1)
+        best_open = rank[rank["model"].str.startswith("nebius:")].head(1)
         if len(best_closed) and len(best_open):
             o, c = best_open.iloc[0], best_closed.iloc[0]
             rel = o.accuracy / c.accuracy * 100 if c.accuracy else 0
             ratio = c.cost_usd / o.cost_usd if o.cost_usd else float("nan")
             m1, m2, m3 = st.columns(3)
-            m1.metric("Best open model", o.model.split(":", 1)[1], f"{o.accuracy}% expert-verified accuracy")
+            m1.metric("Recommended open model", o.model.split(":", 1)[1], f"{o.accuracy}% accuracy, cheapest at that score")
             m2.metric("vs best closed model", f"{rel:.0f}% of its score", c.model.split(":", 1)[1])
             m3.metric("Cost", f"{ratio:.1f}x cheaper" if ratio == ratio else "set prices", f"{o.avg_latency_s}s vs {c.avg_latency_s}s latency")
         st.dataframe(lb, width="stretch", hide_index=True)
