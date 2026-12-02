@@ -18,26 +18,31 @@ PROVIDERS = {
 
 # ---------- state ----------
 SEED_FILE = Path(__file__).with_name("seed_state.json")
-
-def load_state():
-    if STATE_FILE.exists():
-        return json.loads(STATE_FILE.read_text())
-    if SEED_FILE.exists():  # demo snapshot, restored after an app restart
-        return json.loads(SEED_FILE.read_text())
-    return {"docs": [], "items": [], "runs": [], "gen_stats": []}
-
-def save_state():
-    STATE_FILE.write_text(json.dumps(st.session_state.S, indent=1))
-
-if "S" not in st.session_state:
-    st.session_state.S = load_state()
-S = st.session_state.S
+EMPTY = {"docs": [], "items": [], "runs": [], "gen_stats": []}
 
 def secret(name):
     try:
         return st.secrets[name]
     except Exception:
         return os.environ.get(name, "")
+
+# Admin (the demo owner) edits the shared demo; every other visitor works on a private copy that resets on refresh.
+ADMIN = bool(secret("ADMIN_KEY")) and st.query_params.get("admin") == secret("ADMIN_KEY")
+
+def load_state():
+    if STATE_FILE.exists():
+        return json.loads(STATE_FILE.read_text())
+    if SEED_FILE.exists():
+        return json.loads(SEED_FILE.read_text())
+    return json.loads(json.dumps(EMPTY))
+
+def save_state():
+    if ADMIN:
+        STATE_FILE.write_text(json.dumps(st.session_state.S, indent=1))
+
+if "S" not in st.session_state:
+    st.session_state.S = load_state()
+S = st.session_state.S
 
 @st.cache_resource
 def client(provider):
@@ -294,6 +299,10 @@ st.markdown("""
 <div class="eb-hero"><h1>ExpertBench</h1><span class="pill">open models on Nebius Token Factory</span></div>
 <div class="eb-sub">Your expertise, turned into a private benchmark. Find the model that actually works on your work, and what it costs.</div>
 """, unsafe_allow_html=True)
+if ADMIN:
+    st.success("Admin mode: your changes update the shared demo that everyone sees.")
+else:
+    st.info("You are looking at a demo workspace. Feel free to try everything: your changes are private to you and reset when you refresh.")
 
 with st.sidebar:
     st.subheader("Models")
@@ -350,12 +359,13 @@ with tab1:
                 S["items"] += generate_from_brief(brief, gen_model, n_brief)
             save_state(); st.success(f"{len(S['items'])} items in the pool")
     files = st.file_uploader("Expert documents (PDF, Word, MD, TXT)", accept_multiple_files=True)
-    if files and st.button("Add documents"):
+    if files:
         have = {d["name"] for d in S["docs"]}
         new = [f for f in files if f.name not in have]
         for f in new:
             S["docs"].append({"name": f.name, "text": extract_text(f)})
-        save_state(); st.success(f"{len(new)} added")
+        if new:
+            save_state(); st.success(f"Added {len(new)} document(s). Now click Generate.")
     # drop duplicates left from earlier sessions
     seen, uniq = set(), []
     for d in S["docs"]:
