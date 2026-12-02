@@ -289,9 +289,12 @@ with st.sidebar:
     judge_model = st.selectbox("Judge (grades short answers)", all_models, index=pick(all_models) if all_models else None)
     st.subheader("Prices (USD per 1M tokens: in, out)")
     prices = S.setdefault("prices", {})
-    DEFAULT_PRICES = {"nemotron-3.5-super": [0.30, 0.90], "claude-sonnet-5-5": [3.0, 15.0], "claude-haiku-5-5": [1.0, 5.0]}
+    # Nebius prices read from the Token Factory console (eu-north1), USD per 1M tokens in/out
+    DEFAULT_PRICES = {"nemotron-3.5-super-vl": [0.30, 0.90], "deepseek-v4.1-flash-1017-fast": [0.60, 2.40],
+                      "deepseek-v4.1-flash-1017": [0.30, 1.20], "kimi-k3.1-pro": [2.00, 10.00], "glm-5.4": [1.40, 4.40],
+                      "claude-sonnet-5-5": [2.0, 10.0], "claude-opus-5-5": [4.0, 20.0]}
     for m in all_models:
-        if m not in prices:
+        if m not in prices or prices[m] == [0, 0] or prices[m] == [0.0, 0.0]:
             for k, v in DEFAULT_PRICES.items():
                 if k in m.lower(): prices[m] = v
     for m in sorted(set([gen_model, judge_model] + S.get("bench_models", []) + closed) - {None}):
@@ -437,7 +440,8 @@ with tab4:
         rows = run_rows(run)
         itemmap = {i["id"]: i for i in S["items"]}
         states = {iid: item_state(run, itemmap[iid], rows) for iid in {r["item"] for r in rows} if iid in itemmap}
-        d = pd.DataFrame([dict(r, final=final_score(run, r)) for r in rows if states.get(r["item"]) != "rejected"])
+        d = pd.DataFrame([dict(r, final=final_score(run, r), cost=cost(r["model"], {"in": r.get("tok_in", 0), "out": r.get("tok_out", 0)}))
+                          for r in rows if states.get(r["item"]) != "rejected"])
         pending = sum(v == "dispute" for v in states.values())
         if pending: st.warning(f"{pending} disputed questions not yet reviewed by the expert; they count with the automatic grade.")
         lb = d.groupby("model").agg(accuracy=("final", "mean"), items=("final", "size"),
