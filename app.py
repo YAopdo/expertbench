@@ -1,5 +1,5 @@
 """ExpertBench: turn expert documents into a verified benchmark and rank open vs closed models on it."""
-import json, os, re, time, uuid, difflib
+import json, os, re, time, uuid, difflib, random
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -47,16 +47,21 @@ def call(model_ref, messages, max_tokens=1500, temperature=0.2, json_mode=False)
     if json_mode and provider != "anthropic":
         kw["response_format"] = {"type": "json_object"}
     t = time.time()
-    try:
-        r = client(provider).chat.completions.create(**kw)
-    except Exception as e:
-        status = getattr(e, "status_code", None)
-        if json_mode and status in (400, 422):  # model may not support response_format
-            kw.pop("response_format", None)
-            r = client(provider).chat.completions.create(**kw)
-        else:
-            body = getattr(e, "body", None) or getattr(e, "message", "") or str(e)
-            raise RuntimeError(f"{model_ref} -> HTTP {status}: {str(body)[:400]}") from None
+    r, last = None, None
+    for attempt in range(6):
+        try:
+            r = client(provider).chat.completions.create(**kw); break
+        except Exception as e:
+            status = getattr(e, "status_code", None); last = e
+            if json_mode and status in (400, 422) and "response_format" in kw:  # model may not support it
+                kw.pop("response_format", None); continue
+            if status in (408, 409, 429, 500, 502, 503, 504, 529) or status is None:
+                time.sleep(min(2 ** attempt + random.random(), 20)); continue
+            break
+    if r is None:
+        status = getattr(last, "status_code", None)
+        body = getattr(last, "body", None) or getattr(last, "message", "") or str(last)
+        raise RuntimeError(f"{model_ref} -> HTTP {status}: {str(body)[:400]}")
     dt = time.time() - t
     u = r.usage
     msg = r.choices[0].message
@@ -160,8 +165,11 @@ def quote_supported(quote, passage):
 def generate(doc, gen_model, per_chunk, max_chunks):
     cs = chunks(doc["text"])[:max_chunks]
     def one(c):
-        txt, usage, dt = call(gen_model, [{"role": "user", "content": GEN_PROMPT.format(n=per_chunk, passage=c)}],
-                              max_tokens=8000, json_mode=True)
+        try:
+            txt, usage, dt = call(gen_model, [{"role": "user", "content": GEN_PROMPT.format(n=per_chunk, passage=c)}],
+                                  max_tokens=8000, json_mode=True)
+        except Exception as e:
+            return [], {"in": 0, "out": 0, "error": str(e)}, 0
         try:
             items = parse_json(txt).get("items", [])
         except Exception:
@@ -172,8 +180,10 @@ def generate(doc, gen_model, per_chunk, max_chunks):
                       grounded=quote_supported(it.get("source_quote", ""), c), status="pending", edited=False)
             out.append(it)
         return out, usage, dt
-    with ThreadPoolExecutor(6) as ex:
+    with ThreadPoolExecutor(3) as ex:
         res = list(ex.map(one, cs))
+    errs = [r[1].get('error') for r in res if r[1].get('error')]
+    if errs: st.warning(f"{len(errs)} of {len(cs)} chunks failed for {doc['name']}: {errs[0][:200]}")
     items = [i for r in res for i in r[0]]
     S["gen_stats"].append({"generator": gen_model, "doc": doc["name"], "items": len(items),
                            "grounded": sum(i["grounded"] for i in items),
@@ -247,7 +257,7 @@ def run_bench(models, items, judge_model, open_book=True):
                         answer="", seconds=0, cost=0, tok_in=0, tok_out=0)
     prog = st.progress(0.0)
     out = []
-    with ThreadPoolExecutor(8) as ex:
+    with ThreadPoolExecutor(5) as ex:
         for i, r in enumerate(ex.map(one, jobs)):
             out.append(r); prog.progress((i + 1) / len(jobs))
     return out
