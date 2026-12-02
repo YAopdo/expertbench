@@ -309,7 +309,12 @@ with st.sidebar:
         except Exception: pass
     if st.button("Save settings"): save_state()
 
-tab1, tab2, tab3, tab4 = st.tabs(["1 Sources", "2 Run models", "3 Expert review", "4 Leaderboard"])
+tab0, tab1, tab2, tab3, tab4 = st.tabs(["Pitch", "1 Sources", "2 Run models", "3 Expert review", "4 Leaderboard"])
+
+with tab0:
+    import streamlit.components.v1 as components
+    components.html(Path(__file__).with_name("pitch.html").read_text(encoding="utf-8"), height=590)
+    st.caption("Click the slide or use the arrows. The live demo is in tabs 1 to 4.")
 
 with tab1:
     with st.expander("No documents? Describe your field instead"):
