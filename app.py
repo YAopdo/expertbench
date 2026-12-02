@@ -112,26 +112,26 @@ def chunks(text, size=3500, overlap=300):
         out.append(text[i:i + size]); i += size - overlap
     return [c for c in out if len(c.strip()) > 400]
 
-GEN_PROMPT = """You are building a hard expert benchmark from a domain document.
-The model being tested WILL see the passage below, so pure lookup questions are worthless.
-Write {n} questions that require REASONING on top of the passage: a calculation using numbers from it,
-a consequence of a change ("if X were doubled, what happens to Y"), choosing between options the passage
-discusses and why, unit conversions, or spotting which stated cause explains an observed effect.
-Each question must have ONE checkable answer that an expert can verify from the passage plus standard
-domain knowledge. Prefer numeric answers (with units). Do not say "the passage" in the question;
-refer to "the design", "the report" or "the system" instead.
+GEN_PROMPT = """You are auditing a technical report before it goes to a customer.
+Find up to {n} CHECKABLE claims in the passage below: numeric results, calculations, unit conversions,
+derived quantities, and cause-and-effect conclusions. Skip pure facts that cannot be re-derived (names, dates, versions).
+
+For each claim write a self-contained CHECK QUESTION that an independent expert could answer WITHOUT seeing the report:
+give the inputs and assumptions the report states, but NEVER the claimed result itself.
+The "answer" is what the REPORT claims.
 
 Return JSON: {{"items": [{{
- "question": str,
+ "claim": str,                # the report's claim in one sentence
+ "question": str,             # self-contained check question, does not reveal the claimed result
  "answer_type": "numeric" | "choice" | "short",
- "answer": str,               # numeric: number only; choice: the letter; short: the reference answer
+ "answer": str,               # what the report claims (numeric: number only; choice: letter; short: text)
  "unit": str,                 # numeric only, else ""
  "tolerance_pct": number,     # numeric only, typical 2-5
  "choices": [str],            # choice only, 4 options prefixed "A) ", "B) "...
- "rubric": str,               # short only: what a correct answer must contain
+ "rubric": str,               # short only: what a matching answer must contain
  "topic": str,                # 1-3 words
- "source_quote": str,         # exact sentence(s) from the passage the reasoning starts from
- "reasoning": str             # 1-3 lines: how the answer follows
+ "source_quote": str,         # exact sentence(s) from the passage where the report makes the claim
+ "reasoning": str             # 1-3 lines: how the claim follows from the inputs
 }}]}}
 
 PASSAGE:
@@ -297,12 +297,12 @@ st.markdown("""
   #MainMenu, footer { visibility: hidden; }
 </style>
 <div class="eb-hero"><h1>ExpertBench</h1><span class="pill">open models on Nebius Token Factory</span></div>
-<div class="eb-sub">Your expertise, turned into a private benchmark. Find the model that actually works on your work, and what it costs.</div>
+<div class="eb-sub">Check a report before it reaches your customer. Independent AI models re-derive every claim; your expert only reviews what does not match.</div>
 """, unsafe_allow_html=True)
 if ADMIN:
     st.success("Admin mode: your changes update the shared demo that everyone sees.")
 else:
-    st.info("You are looking at a demo workspace. Feel free to try everything: your changes are private to you and reset when you refresh.")
+    st.info("Demo workspace: try everything, including uploading your own report. Your changes are private to you and reset when you refresh.")
 
 with st.sidebar:
     st.subheader("Models")
@@ -342,7 +342,7 @@ with st.sidebar:
         except Exception: pass
     if st.button("Save settings"): save_state()
 
-tab0, tab1, tab2, tab3, tab4 = st.tabs(["Pitch", "1 Sources", "2 Run models", "3 Expert review", "4 Leaderboard"])
+tab0, tab1, tab2, tab3, tab4 = st.tabs(["Pitch", "1 Upload report", "2 Check claims", "3 Expert review", "4 Audit result"])
 
 with tab0:
     import streamlit.components.v1 as components
@@ -350,53 +350,36 @@ with tab0:
     st.caption("Click the slide or use the arrows. The live demo is in tabs 1 to 4.")
 
 with tab1:
-    with st.expander("No documents? Describe your field instead"):
-        brief = st.text_area("Your field and the tasks you solve (a few lines)", S.get("brief", ""), height=120)
-        n_brief = st.number_input("Number of questions", 4, 80, 16)
-        if brief and gen_model and st.button("Generate from brief"):
-            S["brief"] = brief
-            with st.spinner("Writing questions..."):
-                S["items"] += generate_from_brief(brief, gen_model, n_brief)
-            save_state(); st.success(f"{len(S['items'])} items in the pool")
-    files = st.file_uploader("Expert documents (PDF, Word, MD, TXT)", accept_multiple_files=True)
+    files = st.file_uploader("Report to check (PDF, Word, MD, TXT)", accept_multiple_files=True)
     if files:
         have = {d["name"] for d in S["docs"]}
         new = [f for f in files if f.name not in have]
         for f in new:
             S["docs"].append({"name": f.name, "text": extract_text(f)})
         if new:
-            save_state(); st.success(f"Added {len(new)} document(s). Now click Generate.")
-    # drop duplicates left from earlier sessions
-    seen, uniq = set(), []
+            save_state(); st.success(f"Added {len(new)} document(s). Now extract the claims.")
     for d in S["docs"]:
-        if d["name"] not in seen: seen.add(d["name"]); uniq.append(d)
-    S["docs"] = uniq
-    for d in S["docs"]:
-        st.write(f"**{d['name']}** · {len(d['text']):,} chars · {len(chunks(d['text']))} chunks")
-    if S["docs"] and st.button("Clear documents"):
+        st.write(f"**{d['name']}** · {len(d['text']):,} characters · {len(chunks(d['text']))} sections")
+    if S["docs"] and st.button("Remove documents"):
         S["docs"] = []; save_state(); st.rerun()
     c1, c2 = st.columns(2)
-    per_chunk = c1.number_input("Questions per chunk", 1, 8, 3)
-    max_chunks = c2.number_input("Max chunks per document", 1, 40, 6)
-    if S["docs"] and gen_model and st.button(f"Generate benchmark with {gen_model}", type="primary"):
-        with st.spinner("Writing questions..."):
+    per_chunk = c1.number_input("Claims per section", 1, 8, 3)
+    max_chunks = c2.number_input("Max sections per document", 1, 40, 6)
+    if S["docs"] and gen_model and st.button(f"Extract checkable claims with {gen_model.split('/')[-1]}", type="primary"):
+        with st.spinner("Reading the report and writing check questions..."):
             try:
                 for d in S["docs"]:
                     S["items"] += generate(d, gen_model, per_chunk, max_chunks)
-                save_state(); st.success(f"{len(S['items'])} items in the pool")
+                save_state(); st.success(f"{len(S['items'])} claims ready to check. Go to 2 Check claims.")
             except Exception as e:
-                st.error(f"Generation failed: {e}")
-    if S["items"] and st.button(f"Clear all {len(S['items'])} questions and runs"):
-        S["items"], S["runs"], S["gen_stats"], S["verdicts"] = [], [], [], {}; save_state(); st.rerun()
-    if st.button("Test generator with a one-line call"):
-        try:
-            txt, u, dt = call(gen_model, [{"role": "user", "content": "Reply with the word OK."}], max_tokens=600)
-            st.success(f"{gen_model} answered '{txt.strip()}' in {dt:.1f}s ({u})")
-        except Exception as e:
-            st.error(str(e))
-    if S["gen_stats"]:
-        st.subheader("Generator stats")
-        st.dataframe(pd.DataFrame(S["gen_stats"]), width="stretch")
+                st.error(f"Extraction failed: {e}")
+    if S["items"]:
+        st.subheader(f"{len(S['items'])} claims to check")
+        st.dataframe(pd.DataFrame([{"claim": i.get("claim", i["question"]), "report says": f"{i['answer']} {i.get('unit','')}".strip(),
+                                    "check question (no answer given)": i["question"], "source found": i.get("grounded")} for i in S["items"]]),
+                     width="stretch", hide_index=True)
+        if st.button(f"Clear all {len(S['items'])} claims and checks"):
+            S["items"], S["runs"], S["gen_stats"], S["verdicts"] = [], [], [], {}; save_state(); st.rerun()
 
 LABELS = "ABCDEFGH"
 
@@ -404,25 +387,24 @@ def latest_run():
     return S["runs"][-1]["run"] if S["runs"] else None
 
 def run_rows(run):
-    return [r for r in S["runs"] if r["run"] == run]
+    return [r for r in S["runs"] if r["run"] == run and not str(r.get("how", "")).startswith("error")]
 
-def final_score(run, r):
-    v = S.setdefault("verdicts", {}).get(run, {}).get(r["item"], {})
-    return v.get(r["model"], r["score"])
+def is_open(m): return m.startswith("nebius:")
 
-def item_state(run, it, rows):
-    """auto = every model agreed with the reference; dispute = needs the expert; verified = expert done."""
-    if it["status"] == "rejected": return "rejected"
-    if it.get("verified_run") == run: return "verified"
-    if it.get("grounded") is False: return "dispute"  # cited quote not found in the document: the expert must check it
-    rs = [r for r in rows if r["item"] == it["id"] and not str(r.get("how", "")).startswith("error")]
-    if rs and all(r["score"] == 1 for r in rs): return "auto"
-    return "dispute"
+def claim_state(run, it, rows):
+    """verified = every open checker re-derived the report's value; flagged = needs the expert; then expert outcomes."""
+    if it["status"] == "rejected": return "dropped"
+    if it.get("expert"): return it["expert"]          # report_ok / report_wrong
+    if it.get("grounded") is False: return "flagged"  # the report text behind the claim was not found
+    rs = [r for r in rows if r["item"] == it["id"]]
+    panel = [r for r in rs if is_open(r["model"])] or rs
+    if panel and all(r["score"] == 1 for r in panel): return "verified"
+    return "flagged"
 
 with tab2:
-    pool = [i for i in S["items"] if i["status"] != "rejected"]
-    RECOMMENDED = ["nemotron-3.5-super-vl", "deepseek-v4.1-flash-1017", "kimi-k3.1-pro", "glm-5.4"]
-    if st.button("Use recommended lineup (4 open models + closed baselines)"):
+    st.write("Each checker answers the check questions **without seeing the report**, then its answer is compared with what the report claims.")
+    RECOMMENDED = ["deepseek-v4.1-flash-1017", "glm-5.4", "kimi-k3.1-pro"]
+    if st.button("Use recommended checkers (3 open models + Claude for comparison)"):
         lineup = []
         for pat in RECOMMENDED:
             hit = [m for m in neb if pat in m.lower() and not m.lower().endswith("-fast")]
@@ -432,129 +414,105 @@ with tab2:
     if "bm" not in st.session_state:
         st.session_state["bm"] = [m for m in S.get("bench_models", []) if m in all_models]
     st.session_state["bm"] = [m for m in st.session_state["bm"] if m in all_models]
-    bench_models = st.multiselect("Models to compare", all_models, key="bm")
+    bench_models = st.multiselect("Checker models", all_models, key="bm")
     S["bench_models"] = bench_models
-    open_book = st.toggle("Open book: each model gets the source passage (how teams actually use models on their documents)", value=True)
-    st.write(f"{len(pool)} questions × {len(bench_models)} models = {len(pool)*len(bench_models)} answers")
-    if bench_models and st.button("Test each model (one short call)"):
-        for m in bench_models:
-            try:
-                txt, u, dt = call(m, [{"role": "user", "content": "Reply with the word OK."}], max_tokens=600)
-                st.success(f"{m}: '{txt.strip()[:40]}' in {dt:.1f}s")
-            except Exception as e:
-                st.error(f"{m}: {e}")
-    if pool and bench_models and st.button("Run all models", type="primary"):
-        S["runs"] += run_bench(bench_models, pool, judge_model, open_book); save_state()
-        st.success("Done. Go to 3 Expert review.")
-    if S["runs"] and bench_models and st.button("Re-run only the selected models into the latest run"):
-        last = S["runs"][-1]["run"]
-        new = run_bench(bench_models, pool, judge_model, open_book)
-        for r in new: r["run"] = last
-        S["runs"] = [r for r in S["runs"] if not (r["run"] == last and r["model"] in bench_models)] + new
-        save_state(); st.success("Merged into the latest run.")
+    pool = [i for i in S["items"] if i["status"] != "rejected"]
+    st.write(f"{len(pool)} claims × {len(bench_models)} checkers = {len(pool)*len(bench_models)} independent checks")
+    if pool and bench_models and st.button("Check all claims", type="primary"):
+        S["runs"] += run_bench(bench_models, pool, judge_model, open_book=False)
+        for i in pool: i.pop("expert", None)
+        save_state(); st.success("Done. Go to 3 Expert review.")
 
 with tab3:
     run = latest_run()
     if not run:
-        st.info("Run the models first.")
+        st.info("Check the claims first.")
     else:
         rows = run_rows(run)
         items = [i for i in S["items"] if any(r["item"] == i["id"] for r in rows)]
-        states = {i["id"]: item_state(run, i, rows) for i in items}
-        n_auto = sum(v == "auto" for v in states.values()); n_disp = sum(v == "dispute" for v in states.values())
-        n_ver = sum(v == "verified" for v in states.values())
+        states = {i["id"]: claim_state(run, i, rows) for i in items}
         c1, c2, c3 = st.columns(3)
-        c1.metric("Settled automatically", n_auto, "citation found and all models matched the reference")
-        c2.metric("Need the expert", n_disp)
-        c3.metric("Expert verified", n_ver)
-        st.caption("Answers are shown blind (Model A, B, ...) in a different order for every question, so brand cannot bias the verdict.")
-        for it in [i for i in items if states[i["id"]] == "dispute"][:6]:
+        c1.metric("Verified automatically", sum(v == "verified" for v in states.values()), "all open checkers re-derived the report's value")
+        c2.metric("Need the expert", sum(v == "flagged" for v in states.values()))
+        c3.metric("Expert decided", sum(v in ("report_ok", "report_wrong") for v in states.values()))
+        st.caption("Checker answers are shown blind (Model A, B, ...) and shuffled per claim.")
+        for it in [i for i in items if states[i["id"]] == "flagged"][:6]:
             rs = [r for r in rows if r["item"] == it["id"]]
-            rng = __import__("random").Random(it["id"]); rng.shuffle(rs)
+            __import__("random").Random(it["id"]).shuffle(rs)
             with st.container(border=True):
-                st.caption(f"{it['doc']} · {it.get('topic','')} · {it['answer_type']}")
+                st.caption(f"{it['doc']} · {it.get('topic','')}")
+                st.markdown(f"**Report claims:** {it.get('claim') or it['question']}")
+                st.markdown(f"**Report value:** `{it['answer']} {it.get('unit','')}`")
                 if it.get("grounded") is False:
-                    st.warning("Citation check failed: the quote this question is based on was not found in the document. Check the question and the reference answer, or drop it.")
-                st.markdown(f"**{it['question']}**")
-                if it["answer_type"] == "choice": st.write("\n".join(it.get("choices", [])))
-                ref = st.text_input("Reference answer (fix it if it is wrong)", str(it["answer"]), key=f"ref_{it['id']}")
-                with st.expander("Source and reasoning"):
-                    st.write(it.get("source_quote", "")); st.caption(it.get("reasoning", ""))
-                marks = {}
+                    st.warning("The sentence this claim is based on was not found in the report. Check that the report really says this.")
+                st.caption(f"Check question sent to the models: {it['question']}")
+                if it["answer_type"] == "choice": st.caption("\n".join(it.get("choices", [])))
                 for k, r in enumerate(rs):
-                    a, b = st.columns([5, 1])
-                    a.markdown(f"**Model {LABELS[k]}:** {r['answer'] or '_(no answer)_'}")
-                    marks[r["model"]] = b.toggle("correct", value=bool(r["score"]), key=f"m_{it['id']}_{k}")
-                b1, b2 = st.columns(2)
-                if b1.button("Save verdicts", key=f"sv_{it['id']}", type="primary"):
-                    it["edited"] = it.get("edited") or ref != str(it["answer"])
-                    it["answer"] = ref; it["verified_run"] = run; it["status"] = "approved"
-                    S.setdefault("verdicts", {}).setdefault(run, {})[it["id"]] = {m: float(v) for m, v in marks.items()}
-                    save_state(); st.rerun()
-                if b2.button("Bad question, drop it", key=f"rj_{it['id']}"):
+                    st.markdown(f"{'✅' if r['score'] == 1 else '❌'} **Model {LABELS[k]}:** {r['answer'] or '_(no answer)_'}")
+                with st.expander("Report source and reasoning"):
+                    st.write(it.get("source_quote", "")); st.caption(it.get("reasoning", ""))
+                b1, b2, b3 = st.columns(3)
+                if b1.button("Report is correct", key=f"ok_{it['id']}", type="primary"):
+                    it["expert"] = "report_ok"; save_state(); st.rerun()
+                if b2.button("Report is wrong", key=f"bad_{it['id']}"):
+                    it["expert"] = "report_wrong"; save_state(); st.rerun()
+                if b3.button("Bad check question, drop it", key=f"rj_{it['id']}"):
                     it["status"] = "rejected"; save_state(); st.rerun()
-        if n_disp == 0:
-            st.success("Nothing left to review. See the leaderboard.")
+        if not any(v == "flagged" for v in states.values()):
+            st.success("Nothing left to review. See 4 Audit result.")
 
 with tab4:
     run = latest_run()
     if not run:
-        st.info("Run the models first.")
+        st.info("Check the claims first.")
     else:
         rows = run_rows(run)
         itemmap = {i["id"]: i for i in S["items"]}
-        states = {iid: item_state(run, itemmap[iid], rows) for iid in {r["item"] for r in rows} if iid in itemmap}
-        d = pd.DataFrame([dict(r, final=final_score(run, r), cost=cost(r["model"], {"in": r.get("tok_in", 0), "out": r.get("tok_out", 0)}))
-                          for r in rows if states.get(r["item"]) != "rejected"])
-        errs = d[d["how"].astype(str).str.startswith("error")] if len(d) else d
-        if len(errs):
-            st.error(f"{len(errs)} answers failed with an API error and are left out: " +
-                     "; ".join(f"{m} ({n})" for m, n in errs.groupby("model").size().items()) +
-                     f". First error: {errs.iloc[0]['how'][:300]}")
-            d = d[~d.index.isin(errs.index)]
-        pending = sum(v == "dispute" for v in states.values())
-        if pending: st.warning(f"{pending} disputed questions not yet reviewed by the expert; they count with the automatic grade.")
-        lb = d.groupby("model").agg(accuracy=("final", "mean"), items=("final", "size"),
-                                    cost_usd=("cost", "sum"), avg_latency_s=("seconds", "mean")).reset_index()
-        lb["accuracy"] = (lb["accuracy"] * 100).round(1)
-        lb["cost_per_1000_q_usd"] = (lb["cost_usd"] / lb["items"] * 1000).round(3)
-        lb["avg_latency_s"] = lb["avg_latency_s"].round(1)
-        lb = lb.sort_values("accuracy", ascending=False)
-        rank = lb.sort_values(["accuracy", "cost_usd"], ascending=[False, True])  # ties go to the cheaper model
-        best_closed = rank[~rank["model"].str.startswith("nebius:")].head(1)
-        best_open = rank[rank["model"].str.startswith("nebius:")].head(1)
-        if len(best_closed) and len(best_open):
-            o, c = best_open.iloc[0], best_closed.iloc[0]
-            rel = o.accuracy / c.accuracy * 100 if c.accuracy else 0
-            ratio = c.cost_usd / o.cost_usd if o.cost_usd else float("nan")
-            m1, m2, m3 = st.columns(3)
-            m1.metric("Recommended open model", o.model.split("/")[-1].replace("-1017", ""), f"{o.accuracy}% accuracy, cheapest at that score")
-            m2.metric("vs best closed model", f"{rel:.0f}% of its score", "vs " + c.model.split(":", 1)[1])
-            m3.metric("Cost", f"{ratio:.1f}x cheaper" if ratio == ratio else "set prices", f"{o.avg_latency_s}s vs {c.avg_latency_s}s latency")
-        show = lb.copy()
-        show.insert(1, "type", show["model"].map(lambda m: "open (Nebius)" if m.startswith("nebius:") else "closed"))
-        show["model"] = show["model"].map(lambda m: m.split(":", 1)[1].split("/")[-1])
-        show = show.rename(columns={"accuracy": "accuracy %", "cost_per_1000_q_usd": "$ per 1,000 q", "avg_latency_s": "latency s"})
-        st.dataframe(show[["model", "type", "accuracy %", "$ per 1,000 q", "latency s", "items"]], width="stretch", hide_index=True,
-                     column_config={"accuracy %": st.column_config.ProgressColumn("accuracy %", min_value=0, max_value=100, format="%.1f"),
-                                    "$ per 1,000 q": st.column_config.NumberColumn(format="$%.2f")})
-        n_q = int(lb["items"].max()) if len(lb) else 0
-        if n_q:
-            st.caption(f"Sample size: {n_q} questions, so one question equals {100/n_q:.1f} accuracy points. Treat small gaps as ties.")
-        c1, c2 = st.columns(2)
-        c1.caption("Accuracy (expert-verified, %)")
-        c1.bar_chart(show.set_index("model")["accuracy %"], horizontal=True, color="#c0392b")
-        c2.caption("Cost per 1,000 questions (USD)")
-        c2.bar_chart(show.set_index("model")["$ per 1,000 q"], horizontal=True, color="#5b6170")
-        n_auto = sum(v == "auto" for v in states.values()); n_tot = sum(v != "rejected" for v in states.values())
-        if n_tot:
-            st.metric("Expert time saved", f"{n_auto/n_tot*100:.0f}%", f"{n_tot-n_auto} of {n_tot} questions needed a human")
-        st.subheader("Accuracy by topic")
-        st.dataframe((d.pivot_table(index="topic", columns="model", values="final", aggfunc="mean") * 100).round(0),
-                     width="stretch")
-        with st.expander("All answers"):
-            d2 = d.copy(); d2["question"] = d2["item"].map(lambda x: itemmap.get(x, {}).get("question", ""))
-            d2["reference"] = d2["item"].map(lambda x: itemmap.get(x, {}).get("answer", ""))
-            st.dataframe(d2[["model", "question", "reference", "answer", "final", "how", "seconds"]], width="stretch")
-        st.download_button("Export verified benchmark (JSON)",
-                           json.dumps([i for i in S["items"] if i["status"] != "rejected"], indent=1), "expertbench.json")
+        states = {iid: claim_state(run, itemmap[iid], rows) for iid in {r["item"] for r in rows} if iid in itemmap}
+        live = {k: v for k, v in states.items() if v != "dropped"}
+        n = len(live); n_auto = sum(v == "verified" for v in live.values())
+        n_ok = sum(v == "report_ok" for v in live.values()); n_wrong = sum(v == "report_wrong" for v in live.values())
+        n_open = sum(v == "flagged" for v in live.values())
+        st.subheader("Report audit")
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Claims checked", n)
+        m2.metric("Verified automatically", n_auto, f"{n_auto/n*100:.0f}% needed no expert" if n else None)
+        m3.metric("Confirmed by expert", n_ok)
+        m4.metric("Errors found in the report", n_wrong, "fix before sending" if n_wrong else None, delta_color="inverse")
+        if n_open: st.warning(f"{n_open} flagged claims still wait for the expert.")
+        icon = {"verified": "✅ verified", "report_ok": "✅ confirmed by expert", "report_wrong": "❌ report is wrong", "flagged": "⚠️ waiting for expert"}
+        st.dataframe(pd.DataFrame([{"status": icon[v], "claim": itemmap[k].get("claim") or itemmap[k]["question"],
+                                    "report value": f"{itemmap[k]['answer']} {itemmap[k].get('unit','')}".strip(), "document": itemmap[k]["doc"]}
+                                   for k, v in sorted(live.items(), key=lambda kv: ["report_wrong", "flagged", "report_ok", "verified"].index(kv[1]))]),
+                     width="stretch", hide_index=True)
+        audit_md = "# Report audit\n\n" + "\n".join(f"- {icon[v]}: {itemmap[k].get('claim') or itemmap[k]['question']} (report: {itemmap[k]['answer']} {itemmap[k].get('unit','')})" for k, v in live.items())
+        st.download_button("Download audit (Markdown)", audit_md, "report_audit.md")
+
+        st.subheader("Which checker is reliable, and what it costs")
+        st.caption("A checker is right when it matched a verified or confirmed claim, or disagreed with a claim the expert marked wrong.")
+        recs = []
+        for r in rows:
+            v = live.get(r["item"])
+            if v in ("verified", "report_ok"): ok = r["score"] == 1
+            elif v == "report_wrong": ok = r["score"] == 0
+            else: continue
+            recs.append(dict(model=r["model"], right=float(ok), cost=cost(r["model"], {"in": r.get("tok_in", 0), "out": r.get("tok_out", 0)}), seconds=r["seconds"]))
+        if recs:
+            d = pd.DataFrame(recs)
+            lb = d.groupby("model").agg(reliability=("right", "mean"), claims=("right", "size"), cost_usd=("cost", "sum"), latency_s=("seconds", "mean")).reset_index()
+            lb["reliability"] = (lb["reliability"] * 100).round(1)
+            lb["$ per 100 claims"] = (lb["cost_usd"] / lb["claims"] * 100).round(3)
+            lb["latency_s"] = lb["latency_s"].round(1)
+            lb.insert(1, "type", lb["model"].map(lambda m: "open (Nebius)" if is_open(m) else "closed"))
+            lb["model"] = lb["model"].map(lambda m: m.split(":", 1)[1].split("/")[-1])
+            lb = lb.sort_values(["reliability", "$ per 100 claims"], ascending=[False, True])
+            st.dataframe(lb[["model", "type", "reliability", "$ per 100 claims", "latency_s", "claims"]], width="stretch", hide_index=True,
+                         column_config={"reliability": st.column_config.ProgressColumn("reliability %", min_value=0, max_value=100, format="%.1f"),
+                                        "$ per 100 claims": st.column_config.NumberColumn(format="$%.3f")})
+            o = lb[lb["type"] != "closed"]; c = lb[lb["type"] == "closed"]
+            if len(o) and len(c):
+                panel_cost = o["$ per 100 claims"].sum(); closed_cost = c["$ per 100 claims"].iloc[0]
+                st.metric("Whole open-model panel vs one closed checker",
+                          f"${panel_cost:.3f} vs ${closed_cost:.3f} per 100 claims",
+                          f"{len(o)} open checkers cost {closed_cost/panel_cost:.1f}x less than 1 closed checker" if panel_cost else None)
+            st.caption(f"Sample: {n} claims. Treat small differences as ties.")
