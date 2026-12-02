@@ -1,0 +1,5 @@
+streamlit>=1.38
+openai>=1.40
+pandas
+pypdf
+python-docx

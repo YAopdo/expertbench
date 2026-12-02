@@ -1,0 +1,366 @@
+"""ExpertBench: turn expert documents into a verified benchmark and rank open vs closed models on it."""
+import json, os, re, time, uuid, difflib
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+from openai import OpenAI
+
+DATA = Path("data"); DATA.mkdir(exist_ok=True)
+STATE_FILE = DATA / "state.json"
+
+PROVIDERS = {
+    "nebius": {"base_url": "https://api.tokenfactory.nebius.com/v1/", "env": "NEBIUS_API_KEY"},
+    "openai": {"base_url": None, "env": "OPENAI_API_KEY"},
+    "anthropic": {"base_url": "https://api.anthropic.com/v1/", "env": "ANTHROPIC_API_KEY"},
+}
+
+# ---------- state ----------
+def load_state():
+    if STATE_FILE.exists():
+        return json.loads(STATE_FILE.read_text())
+    return {"docs": [], "items": [], "runs": [], "gen_stats": []}
+
+def save_state():
+    STATE_FILE.write_text(json.dumps(st.session_state.S, indent=1))
+
+if "S" not in st.session_state:
+    st.session_state.S = load_state()
+S = st.session_state.S
+
+def secret(name):
+    try:
+        return st.secrets[name]
+    except Exception:
+        return os.environ.get(name, "")
+
+@st.cache_resource
+def client(provider):
+    p = PROVIDERS[provider]
+    return OpenAI(api_key=secret(p["env"]), base_url=p["base_url"])
+
+def call(model_ref, messages, max_tokens=1500, temperature=0.2, json_mode=False):
+    """model_ref = 'provider:model'. Returns text, usage dict, seconds."""
+    provider, model = model_ref.split(":", 1)
+    kw = dict(model=model, messages=messages, max_tokens=max_tokens, temperature=temperature)
+    if json_mode and provider != "anthropic":
+        kw["response_format"] = {"type": "json_object"}
+    t = time.time()
+    r = client(provider).chat.completions.create(**kw)
+    dt = time.time() - t
+    u = r.usage
+    return r.choices[0].message.content or "", {"in": u.prompt_tokens if u else 0, "out": u.completion_tokens if u else 0}, dt
+
+def cost(model_ref, usage):
+    p = S.get("prices", {}).get(model_ref, [0, 0])  # USD per 1M tokens in/out
+    return usage["in"] / 1e6 * p[0] + usage["out"] / 1e6 * p[1]
+
+def parse_json(text):
+    m = re.search(r"\{.*\}", text, re.S)
+    return json.loads(m.group(0)) if m else {}
+
+# ---------- documents ----------
+def extract_text(f):
+    if f.name.lower().endswith(".docx"):
+        import docx
+        d = docx.Document(f)
+        parts = [p.text for p in d.paragraphs if p.text.strip()]
+        for t in d.tables:
+            for row in t.rows:
+                parts.append(" | ".join(c.text.strip() for c in row.cells))
+        return "\n".join(parts)
+    if f.name.lower().endswith(".pdf"):
+        from pypdf import PdfReader
+        return "\n".join((p.extract_text() or "") for p in PdfReader(f).pages)
+    return f.read().decode("utf-8", errors="ignore")
+
+def chunks(text, size=3500, overlap=300):
+    out, i = [], 0
+    while i < len(text):
+        out.append(text[i:i + size]); i += size - overlap
+    return [c for c in out if len(c.strip()) > 400]
+
+GEN_PROMPT = """You are building an expert benchmark from a domain document.
+From the passage below write {n} hard, self-contained questions that a domain expert could answer,
+each with ONE checkable answer taken from the passage. Prefer numeric answers (with units) and
+reasoning questions over trivia. Do not reference "the passage" or "the document" in the question.
+
+Return JSON: {{"items": [{{
+ "question": str,
+ "answer_type": "numeric" | "choice" | "short",
+ "answer": str,               # numeric: number only; choice: the letter; short: the reference answer
+ "unit": str,                 # numeric only, else ""
+ "tolerance_pct": number,     # numeric only, typical 2-5
+ "choices": [str],            # choice only, 4 options prefixed "A) ", "B) "...
+ "rubric": str,               # short only: what a correct answer must contain
+ "topic": str,                # 1-3 words
+ "source_quote": str          # exact sentence(s) from the passage supporting the answer
+}}]}}
+
+PASSAGE:
+{passage}"""
+
+BRIEF_PROMPT = """You are building an expert benchmark for a professional field. There are no source documents;
+the expert described their field below. Write {n} hard, realistic questions of the kind this expert solves at work,
+each with ONE checkable answer you are confident in. Prefer numeric answers (with units) and reasoning questions.
+Vary the topics. An expert will check every answer, so state assumptions inside the question.
+
+Return JSON: {{"items": [{{"question": str, "answer_type": "numeric"|"choice"|"short", "answer": str, "unit": str,
+ "tolerance_pct": number, "choices": [str], "rubric": str, "topic": str,
+ "source_quote": str   # one-line justification of the answer (formula or reasoning)
+}}]}}
+
+EXPERT BRIEF:
+{brief}"""
+
+def generate_from_brief(brief, gen_model, n):
+    batches = [min(8, n - i) for i in range(0, n, 8)]
+    def one(k):
+        txt, usage, dt = call(gen_model, [{"role": "user", "content": BRIEF_PROMPT.format(n=k, brief=brief)}],
+                              max_tokens=3500, temperature=0.7, json_mode=True)
+        try: items = parse_json(txt).get("items", [])
+        except Exception: items = []
+        for it in items:
+            it.update(id=uuid.uuid4().hex[:8], doc="expert brief", generator=gen_model,
+                      grounded=None, status="pending", edited=False)
+        return items, usage, dt
+    with ThreadPoolExecutor(6) as ex:
+        res = list(ex.map(one, batches))
+    items = [i for r in res for i in r[0]]
+    S["gen_stats"].append({"generator": gen_model, "doc": "expert brief", "items": len(items), "grounded": None,
+                           "cost": sum(cost(gen_model, r[1]) for r in res), "seconds": sum(r[2] for r in res)})
+    return items
+
+def quote_supported(quote, passage):
+    if not quote: return False
+    q = " ".join(quote.split()).lower(); p = " ".join(passage.split()).lower()
+    if q in p: return True
+    m = difflib.SequenceMatcher(None, q, p).find_longest_match(0, len(q), 0, len(p))
+    return m.size >= 0.6 * len(q)
+
+def generate(doc, gen_model, per_chunk, max_chunks):
+    cs = chunks(doc["text"])[:max_chunks]
+    def one(c):
+        txt, usage, dt = call(gen_model, [{"role": "user", "content": GEN_PROMPT.format(n=per_chunk, passage=c)}],
+                              max_tokens=2500, json_mode=True)
+        try:
+            items = parse_json(txt).get("items", [])
+        except Exception:
+            items = []
+        out = []
+        for it in items:
+            it.update(id=uuid.uuid4().hex[:8], doc=doc["name"], generator=gen_model,
+                      grounded=quote_supported(it.get("source_quote", ""), c), status="pending", edited=False)
+            out.append(it)
+        return out, usage, dt
+    with ThreadPoolExecutor(6) as ex:
+        res = list(ex.map(one, cs))
+    items = [i for r in res for i in r[0]]
+    S["gen_stats"].append({"generator": gen_model, "doc": doc["name"], "items": len(items),
+                           "grounded": sum(i["grounded"] for i in items),
+                           "cost": sum(cost(gen_model, r[1]) for r in res),
+                           "seconds": sum(r[2] for r in res)})
+    return items
+
+# ---------- answering and grading ----------
+def ask_prompt(it):
+    q = it["question"]
+    if it["answer_type"] == "choice":
+        q += "\n" + "\n".join(it.get("choices", [])) + "\nAnswer with the letter only on the last line as 'ANSWER: X'."
+    elif it["answer_type"] == "numeric":
+        q += f"\nGive your final answer on the last line as 'ANSWER: <number>' in {it.get('unit') or 'the natural unit'}."
+    else:
+        q += "\nBe concise. Put your final answer on the last line as 'ANSWER: ...'."
+    return [{"role": "system", "content": "You are a domain expert. Think briefly, then answer."},
+            {"role": "user", "content": q}]
+
+def final_answer(text):
+    m = re.findall(r"ANSWER:\s*(.+)", text)
+    return (m[-1] if m else text.strip().splitlines()[-1] if text.strip() else "").strip()
+
+def to_num(s):
+    m = re.search(r"-?\d+(?:[.,]\d+)?(?:[eE][-+]?\d+)?", s.replace(",", "") if s.count(",") and "." in s else s.replace(",", "."))
+    return float(m.group(0)) if m else None
+
+def grade(it, ans, judge_model):
+    t = it["answer_type"]
+    if t == "numeric":
+        a, ref = to_num(ans), to_num(str(it["answer"]))
+        if a is None or ref is None: return 0.0, "unparsed"
+        tol = float(it.get("tolerance_pct") or 3) / 100
+        return (1.0 if abs(a - ref) <= tol * max(abs(ref), 1e-12) else 0.0), "auto"
+    if t == "choice":
+        m = re.search(r"\b([A-E])\b", ans.upper())
+        return (1.0 if m and m.group(1) == str(it["answer"]).strip().upper()[:1] else 0.0), "auto"
+    txt, _, _ = call(judge_model, [{"role": "user", "content":
+        f"Question: {it['question']}\nReference answer: {it['answer']}\nRubric: {it.get('rubric','')}\n"
+        f"Candidate answer: {ans}\nIs the candidate correct per the rubric? Reply JSON {{\"score\": 0 or 1, \"why\": str}}"}],
+        max_tokens=200, temperature=0, json_mode=True)
+    try:
+        return float(parse_json(txt).get("score", 0)), "judge"
+    except Exception:
+        return 0.0, "judge-error"
+
+def run_bench(models, items, judge_model):
+    run_id = time.strftime("%H:%M:%S")
+    jobs = [(m, it) for m in models for it in items]
+    def one(job):
+        m, it = job
+        try:
+            txt, usage, dt = call(m, ask_prompt(it), max_tokens=1500)
+            ans = final_answer(txt)
+            score, how = grade(it, ans, judge_model)
+            return dict(run=run_id, model=m, item=it["id"], topic=it.get("topic", ""), score=score, how=how,
+                        answer=ans[:300], seconds=dt, cost=cost(m, usage), tok_in=usage["in"], tok_out=usage["out"])
+        except Exception as e:
+            return dict(run=run_id, model=m, item=it["id"], topic=it.get("topic", ""), score=0.0, how=f"error: {e}"[:200],
+                        answer="", seconds=0, cost=0, tok_in=0, tok_out=0)
+    prog = st.progress(0.0)
+    out = []
+    with ThreadPoolExecutor(8) as ex:
+        for i, r in enumerate(ex.map(one, jobs)):
+            out.append(r); prog.progress((i + 1) / len(jobs))
+    return out
+
+# ---------- UI ----------
+st.set_page_config(page_title="ExpertBench", layout="wide")
+st.title("ExpertBench")
+st.caption("Your expertise, turned into a benchmark. Find the model that actually works in your field.")
+
+with st.sidebar:
+    st.subheader("Models")
+    if st.button("Load Nebius model list"):
+        try:
+            S["nebius_models"] = sorted(m.id for m in client("nebius").models.list().data); save_state()
+        except Exception as e:
+            st.error(e)
+    neb = [f"nebius:{m}" for m in S.get("nebius_models", [])]
+    extra = st.text_input("Closed baselines (comma separated)", S.get("closed", "anthropic:claude-sonnet-4-5,openai:gpt-4.1-mini"))
+    S["closed"] = extra
+    closed = [x.strip() for x in extra.split(",") if x.strip()]
+    all_models = neb + closed
+    gen_model = st.selectbox("Generator (writes the benchmark)", all_models,
+                             index=next((i for i, m in enumerate(all_models) if "nemotron" in m.lower()), 0) if all_models else None)
+    judge_model = st.selectbox("Judge (grades short answers)", all_models,
+                               index=next((i for i, m in enumerate(all_models) if "nemotron" in m.lower()), 0) if all_models else None)
+    st.subheader("Prices (USD per 1M tokens: in, out)")
+    prices = S.setdefault("prices", {})
+    for m in sorted(set([gen_model, judge_model] + S.get("bench_models", []) + closed) - {None}):
+        v = st.text_input(m, ",".join(str(x) for x in prices.get(m, [0, 0])), key=f"p_{m}")
+        try: prices[m] = [float(x) for x in v.split(",")][:2]
+        except Exception: pass
+    if st.button("Save settings"): save_state()
+
+tab1, tab2, tab3, tab4 = st.tabs(["1 Sources", "2 Expert review", "3 Run", "4 Leaderboard"])
+
+with tab1:
+    with st.expander("No documents? Describe your field instead"):
+        brief = st.text_area("Your field and the tasks you solve (a few lines)", S.get("brief", ""), height=120)
+        n_brief = st.number_input("Number of questions", 4, 80, 16)
+        if brief and gen_model and st.button("Generate from brief"):
+            S["brief"] = brief
+            with st.spinner("Writing questions..."):
+                S["items"] += generate_from_brief(brief, gen_model, n_brief)
+            save_state(); st.success(f"{len(S['items'])} items in the pool")
+    files = st.file_uploader("Expert documents (PDF, Word, MD, TXT)", accept_multiple_files=True)
+    if files and st.button("Add documents"):
+        for f in files:
+            S["docs"].append({"name": f.name, "text": extract_text(f)})
+        save_state(); st.success(f"{len(files)} added")
+    for d in S["docs"]:
+        st.write(f"**{d['name']}** · {len(d['text']):,} chars · {len(chunks(d['text']))} chunks")
+    c1, c2 = st.columns(2)
+    per_chunk = c1.number_input("Questions per chunk", 1, 8, 3)
+    max_chunks = c2.number_input("Max chunks per document", 1, 40, 6)
+    if S["docs"] and gen_model and st.button(f"Generate benchmark with {gen_model}", type="primary"):
+        with st.spinner("Writing questions..."):
+            for d in S["docs"]:
+                S["items"] += generate(d, gen_model, per_chunk, max_chunks)
+        save_state(); st.success(f"{len(S['items'])} items in the pool")
+    if S["gen_stats"]:
+        st.subheader("Generator stats")
+        st.dataframe(pd.DataFrame(S["gen_stats"]), use_container_width=True)
+
+with tab2:
+    pend = [i for i in S["items"] if i["status"] == "pending"]
+    appr = [i for i in S["items"] if i["status"] == "approved"]
+    st.write(f"**{len(appr)} approved** · {len(pend)} to review · "
+             f"{sum(i['status']=='rejected' for i in S['items'])} rejected")
+    show_ungrounded = st.checkbox("Show items whose quote was not found in the source", value=False)
+    for it in pend[:15]:
+        if it["grounded"] is False and not show_ungrounded:
+            continue
+        with st.container(border=True):
+            badge = {True: "grounded", False: "NOT grounded", None: "check the answer"}[it["grounded"]]
+            st.caption(f"{it['doc']} · {it.get('topic','')} · {it['answer_type']} · {badge} · by {it['generator']}")
+            q = st.text_area("Question", it["question"], key=f"q_{it['id']}")
+            a = st.text_input("Answer", str(it["answer"]), key=f"a_{it['id']}")
+            if it["answer_type"] == "choice":
+                st.write("\n".join(it.get("choices", [])))
+            if it["answer_type"] == "numeric":
+                st.caption(f"unit: {it.get('unit','')} · tolerance ±{it.get('tolerance_pct',3)}%")
+            if it["answer_type"] == "short":
+                st.caption(f"rubric: {it.get('rubric','')}")
+            with st.expander("Source quote" if it["grounded"] is not None else "Generator's justification"):
+                st.write(it.get("source_quote", ""))
+            b1, b2 = st.columns(2)
+            if b1.button("Approve", key=f"ok_{it['id']}"):
+                it["edited"] = (q != it["question"] or a != str(it["answer"]))
+                it["question"], it["answer"], it["status"] = q, a, "approved"
+                save_state(); st.rerun()
+            if b2.button("Reject", key=f"no_{it['id']}"):
+                it["status"] = "rejected"; save_state(); st.rerun()
+    if pend and st.button("Auto-reject all ungrounded items"):
+        for it in pend:
+            if it["grounded"] is False: it["status"] = "rejected"
+        save_state(); st.rerun()
+
+with tab3:
+    appr = [i for i in S["items"] if i["status"] == "approved"]
+    bench_models = st.multiselect("Models to benchmark", all_models, default=[m for m in S.get("bench_models", []) if m in all_models])
+    S["bench_models"] = bench_models
+    st.write(f"{len(appr)} approved items × {len(bench_models)} models = {len(appr)*len(bench_models)} calls")
+    if appr and bench_models and st.button("Run benchmark", type="primary"):
+        S["runs"] += run_bench(bench_models, appr, judge_model); save_state(); st.success("Done")
+
+with tab4:
+    if not S["runs"]:
+        st.info("Run a benchmark first.")
+    else:
+        df = pd.DataFrame(S["runs"])
+        run = st.selectbox("Run", sorted(df["run"].unique(), reverse=True))
+        d = df[df["run"] == run]
+        lb = d.groupby("model").agg(accuracy=("score", "mean"), items=("score", "size"),
+                                    cost_usd=("cost", "sum"), avg_latency_s=("seconds", "mean")).reset_index()
+        lb["accuracy"] = (lb["accuracy"] * 100).round(1)
+        lb["cost_per_100_items"] = (lb["cost_usd"] / lb["items"] * 100).round(4)
+        lb = lb.sort_values("accuracy", ascending=False)
+        best_closed = lb[~lb["model"].str.startswith("nebius:")].head(1)
+        best_open = lb[lb["model"].str.startswith("nebius:")].head(1)
+        if len(best_closed) and len(best_open):
+            o, c = best_open.iloc[0], best_closed.iloc[0]
+            rel = o.accuracy / c.accuracy * 100 if c.accuracy else 0
+            ratio = c.cost_usd / o.cost_usd if o.cost_usd else float("nan")
+            m1, m2, m3 = st.columns(3)
+            m1.metric("Best open model", o.model.split(":", 1)[1], f"{o.accuracy}% accuracy")
+            m2.metric("vs best closed", f"{rel:.0f}% of its score", c.model.split(":", 1)[1])
+            m3.metric("Cost advantage", f"{ratio:.1f}x cheaper" if ratio == ratio else "set prices")
+        st.dataframe(lb, use_container_width=True, hide_index=True)
+        st.bar_chart(lb.set_index("model")["accuracy"])
+        st.subheader("Accuracy by topic")
+        st.dataframe((d.pivot_table(index="topic", columns="model", values="score", aggfunc="mean") * 100).round(0),
+                     use_container_width=True)
+        items = {i["id"]: i for i in S["items"]}
+        gen = pd.DataFrame([{"generator": i["generator"], "approved_unedited": i["status"] == "approved" and not i["edited"],
+                             "reviewed": i["status"] != "pending"} for i in S["items"]])
+        if len(gen):
+            g = gen[gen.reviewed].groupby("generator")["approved_unedited"].mean().mul(100).round(1)
+            st.subheader("Generator quality: % of reviewed items approved without edits")
+            st.dataframe(g, use_container_width=True)
+        with st.expander("All answers"):
+            d2 = d.copy(); d2["question"] = d2["item"].map(lambda x: items.get(x, {}).get("question", ""))
+            d2["reference"] = d2["item"].map(lambda x: items.get(x, {}).get("answer", ""))
+            st.dataframe(d2[["model", "question", "reference", "answer", "score", "how", "seconds"]], use_container_width=True)
+        st.download_button("Export benchmark (JSON)", json.dumps([i for i in S["items"] if i["status"] == "approved"], indent=1),
+                           "expertbench.json")
