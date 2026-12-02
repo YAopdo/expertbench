@@ -59,7 +59,11 @@ def call(model_ref, messages, max_tokens=1500, temperature=0.2, json_mode=False)
             raise RuntimeError(f"{model_ref} -> HTTP {status}: {str(body)[:400]}") from None
     dt = time.time() - t
     u = r.usage
-    return r.choices[0].message.content or "", {"in": u.prompt_tokens if u else 0, "out": u.completion_tokens if u else 0}, dt
+    msg = r.choices[0].message
+    text = msg.content or ""
+    if not text.strip():  # reasoning models may put everything in reasoning_content
+        text = getattr(msg, "reasoning_content", None) or (getattr(msg, "model_extra", None) or {}).get("reasoning_content") or ""
+    return text, {"in": u.prompt_tokens if u else 0, "out": u.completion_tokens if u else 0}, dt
 
 def cost(model_ref, usage):
     p = S.get("prices", {}).get(model_ref, [0, 0])  # USD per 1M tokens in/out
@@ -127,7 +131,7 @@ def generate_from_brief(brief, gen_model, n):
     batches = [min(8, n - i) for i in range(0, n, 8)]
     def one(k):
         txt, usage, dt = call(gen_model, [{"role": "user", "content": BRIEF_PROMPT.format(n=k, brief=brief)}],
-                              max_tokens=3500, temperature=0.7, json_mode=True)
+                              max_tokens=10000, temperature=0.7, json_mode=True)
         try: items = parse_json(txt).get("items", [])
         except Exception: items = []
         for it in items:
@@ -152,7 +156,7 @@ def generate(doc, gen_model, per_chunk, max_chunks):
     cs = chunks(doc["text"])[:max_chunks]
     def one(c):
         txt, usage, dt = call(gen_model, [{"role": "user", "content": GEN_PROMPT.format(n=per_chunk, passage=c)}],
-                              max_tokens=2500, json_mode=True)
+                              max_tokens=8000, json_mode=True)
         try:
             items = parse_json(txt).get("items", [])
         except Exception:
@@ -205,7 +209,7 @@ def grade(it, ans, judge_model):
     txt, _, _ = call(judge_model, [{"role": "user", "content":
         f"Question: {it['question']}\nReference answer: {it['answer']}\nRubric: {it.get('rubric','')}\n"
         f"Candidate answer: {ans}\nIs the candidate correct per the rubric? Reply JSON {{\"score\": 0 or 1, \"why\": str}}"}],
-        max_tokens=200, temperature=0, json_mode=True)
+        max_tokens=1500, temperature=0, json_mode=True)
     try:
         return float(parse_json(txt).get("score", 0)), "judge"
     except Exception:
@@ -217,7 +221,7 @@ def run_bench(models, items, judge_model):
     def one(job):
         m, it = job
         try:
-            txt, usage, dt = call(m, ask_prompt(it), max_tokens=1500)
+            txt, usage, dt = call(m, ask_prompt(it), max_tokens=4000)
             ans = final_answer(txt)
             score, how = grade(it, ans, judge_model)
             return dict(run=run_id, model=m, item=it["id"], topic=it.get("topic", ""), score=score, how=how,
@@ -305,7 +309,7 @@ with tab1:
                 st.error(f"Generation failed: {e}")
     if st.button("Test generator with a one-line call"):
         try:
-            txt, u, dt = call(gen_model, [{"role": "user", "content": "Reply with the word OK."}], max_tokens=20)
+            txt, u, dt = call(gen_model, [{"role": "user", "content": "Reply with the word OK."}], max_tokens=600)
             st.success(f"{gen_model} answered '{txt.strip()}' in {dt:.1f}s ({u})")
         except Exception as e:
             st.error(str(e))
