@@ -313,7 +313,7 @@ tab0, tab1, tab2, tab3, tab4 = st.tabs(["Pitch", "1 Sources", "2 Run models", "3
 
 with tab0:
     import streamlit.components.v1 as components
-    components.html(Path(__file__).with_name("pitch.html").read_text(encoding="utf-8"), height=590)
+    components.html(Path(__file__).with_name("pitch.html").read_text(encoding="utf-8"), height=690)
     st.caption("Click the slide or use the arrows. The live demo is in tabs 1 to 4.")
 
 with tab1:
